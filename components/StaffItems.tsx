@@ -38,7 +38,7 @@ export function StaffItems(p: Props) {
 
   return (
     <div className="mb-5 space-y-3 rounded-2xl border border-stone-200 p-3">
-      <p className="text-sm font-bold">ของแลก • ใช้ไปแล้ว {formatNumber(p.items.usedCount)} ชิ้น</p>
+      <p className="text-sm font-bold">Souvenir • ใช้ไปแล้ว {formatNumber(p.items.usedCount)} ชิ้น</p>
 
       <div className="flex gap-2">
         <select aria-label="แลกของ" className={`${field} min-w-0 flex-1`} value={redeemId} onChange={(e) => setRedeemId(e.target.value)}>
@@ -54,12 +54,12 @@ export function StaffItems(p: Props) {
       </div>
 
       {p.items.stack.length === 0 ? (
-        <p className="text-xs text-stone-500">ยังไม่มีของสะสม</p>
+        <p className="text-xs text-stone-500">ยังไม่มีSouvenir ที่สะสม</p>
       ) : (
         <>
           <div className="flex gap-2">
-            <select aria-label="ใช้ของสะสม" className={`${field} min-w-0 flex-1`} value={p.useItemId} onChange={(e) => p.onSelect(e.target.value)}>
-              <option value="">ไม่ใช้ของสะสม</option>
+            <select aria-label="ใช้Souvenir ที่สะสม" className={`${field} min-w-0 flex-1`} value={p.useItemId} onChange={(e) => p.onSelect(e.target.value)}>
+              <option value="">ไม่ใช้Souvenir ที่สะสม</option>
               {p.items.stack.map((s) => (
                 <option key={s.item_id} value={s.item_id}>{s.name} (มี {s.quantity})</option>
               ))}

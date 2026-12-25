@@ -26,6 +26,7 @@ import {
   maskPhoneNumber,
 } from "@/lib/format";
 import type { MemberItems } from "@/types/items";
+import { getTierBenefits } from "@/app/actions/club";
 import { LoyaltyPanel } from "@/components/LoyaltyPanel";
 import type { Member, PointLog } from "@/types/database";
 
@@ -37,6 +38,7 @@ export function MemberCardView() {
   const [membership, setMembership] = useState<Membership | null>(null);
   const [rewards, setRewards] = useState<MemberReward[]>([]);
   const [items, setItems] = useState<MemberItems | null>(null);
+  const [benefits, setBenefits] = useState<Record<number, string>>({});
   const [tab, setTab] = useState<"tier" | "loyalty">("tier");
   const [logs, setLogs] = useState<PointLog[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -76,6 +78,7 @@ export function MemberCardView() {
       setMembership(res.data.membership);
       setRewards(res.data.rewards);
       setItems(res.data.items);
+      void getTierBenefits().then(setBenefits);
       setLoading(false);
       setRefreshing(false);
 
@@ -247,7 +250,7 @@ export function MemberCardView() {
           ))}
         </div>
       )}
-      {membership && (tab === "tier" ? <MembershipPanel membership={membership} /> : <LoyaltyPanel membership={membership} />)}
+      {membership && (tab === "tier" ? <MembershipPanel membership={membership} benefits={benefits} /> : <LoyaltyPanel membership={membership} />)}
 
       <RewardsPanel rewards={rewards} items={items} />
 

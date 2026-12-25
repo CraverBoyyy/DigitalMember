@@ -27,6 +27,8 @@ Supabase > Table Editor > `black_invites` > Insert row: `member_id` (คัด�
 
 รัน `supabase/migrations/004_items_and_member_admin.sql` ใน Supabase > SQL Editor
 
+รันต่อด้วย `supabase/migrations/005_loyalty_admin_tiers.sql`
+
 ## การใช้งาน
 
 - Loyalty Card = บัตรรายปี 399 บาท เปิดได้เฉพาะ `/admin` แท็บ "เพิ่ม Loyalty Card"

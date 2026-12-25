@@ -86,7 +86,7 @@ export function AdminRewards() {
       {toast && <ToastBanner type={toast.type} message={toast.message} onClose={() => setToast(null)} />}
 
       <section className={panel}>
-        <h2 className="text-base font-bold">Reward</h2>
+        <h2 className="text-base font-bold">Reward ส่วนลด</h2>
         <ul className="divide-y divide-stone-100">
           {rewards.map((r) => (
             <li key={r.id} className="flex items-center justify-between gap-2 py-2">

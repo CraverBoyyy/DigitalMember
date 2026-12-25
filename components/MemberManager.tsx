@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import { adjustPoints, grantLoyaltyMember, searchMembers, updateMember } from "@/app/actions/members-admin";
+import { deleteMember, getTierOverride, setTierOverride } from "@/app/actions/club";
 import { ToastBanner } from "@/components/ToastBanner";
 import { formatNumber, formatThaiDate } from "@/lib/format";
-import { ANNUAL_PASS } from "@/lib/membership";
+import { ANNUAL_PASS, TIERS } from "@/lib/membership";
 import type { Member } from "@/types/database";
 
 const input = "min-h-[44px] w-full rounded-xl border border-stone-300 bg-white px-3 text-base";
@@ -13,7 +14,9 @@ const panel = "space-y-3 rounded-3xl border border-stone-200 bg-white p-5 shadow
 const newRef = () => `admin-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 /** mode "edit" = แก้ข้อมูล/แต้ม, "loyalty" = เปิด Loyalty Card */
-export function MemberManager({ mode }: { mode: "edit" | "loyalty" }) {
+export function MemberManager({ mode, onGranted }: { mode: "edit" | "loyalty"; onGranted?: () => void }) {
+  const [tier, setTier] = useState("");
+  const [expires, setExpires] = useState("");
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Member[]>([]);
   const [member, setMember] = useState<Member | null>(null);
@@ -45,7 +48,41 @@ export function MemberManager({ mode }: { mode: "edit" | "loyalty" }) {
     setAmount("");
     setReason("");
     setRef(newRef());
+    setTier("");
+    setExpires("");
+    if (mode === "edit") {
+      void getTierOverride(m.id).then((res) => {
+        if (!res.success) return fail(res.error);
+        setTier(res.data ? String(res.data.tier) : "");
+        setExpires(res.data?.expires_on ?? "");
+      });
+    }
   }
+
+  const saveTier = () =>
+    run(async () => {
+      const res = await setTierOverride({
+        memberId: member!.id,
+        tier: tier === "" ? null : Number(tier),
+        expiresOn: expires || null,
+      });
+      if (!res.success) return fail(res.error);
+      done("บันทึกระดับแล้ว");
+    });
+
+  const remove = () =>
+    run(async () => {
+      const typed = window.prompt(
+        `ลบ ${member!.display_name} พร้อมแต้มและประวัติทั้งหมด กู้คืนไม่ได้\nพิมพ์รหัส ${member!.member_code} เพื่อยืนยัน`
+      );
+      if (typed === null) return;
+      if (typed.trim().toUpperCase() !== member!.member_code.toUpperCase()) return fail("รหัสไม่ตรง ยังไม่ได้ลบ");
+      const res = await deleteMember(member!.id);
+      if (!res.success) return fail(res.error);
+      setResults((list) => list.filter((m) => m.id !== member!.id));
+      setMember(null);
+      done("ลบสมาชิกแล้ว");
+    });
 
   const search = () =>
     run(async () => {
@@ -89,6 +126,7 @@ export function MemberManager({ mode }: { mode: "edit" | "loyalty" }) {
       if (!res.data) return fail(res.error);
       setRef(newRef());
       setMember(null);
+      onGranted?.();
       done(`เปิด Loyalty Card แล้ว ใช้ได้ถึง ${formatThaiDate(res.data)}`);
     });
 
@@ -138,6 +176,25 @@ export function MemberManager({ mode }: { mode: "edit" | "loyalty" }) {
               <button type="button" disabled={busy} className="min-h-[44px] rounded-xl border border-red-300 px-4 text-sm font-bold text-red-700" onClick={() => void changePoints(-1)}>− ลบแต้ม</button>
             </div>
           </section>
+          <section className={panel}>
+            <h2 className="text-base font-bold">ระดับสมาชิก (ตั้งโดยแอดมิน)</h2>
+            <select aria-label="ระดับ" className={input} value={tier} onChange={(e) => setTier(e.target.value)}>
+              <option value="">อัตโนมัติตามยอดซื้อ</option>
+              {TIERS.map((t, i) => (
+                <option key={t.id} value={i}>{t.name}</option>
+              ))}
+            </select>
+            {tier !== "" && (
+              <label className="block text-xs font-semibold">
+                ใช้ถึงวันที่ (ว่าง = ไม่มีกำหนด)
+                <input type="date" className={input} value={expires} onChange={(e) => setExpires(e.target.value)} />
+              </label>
+            )}
+            <button type="button" disabled={busy} className={button} onClick={() => void saveTier()}>บันทึกระดับ</button>
+          </section>
+          <button type="button" disabled={busy} className="min-h-[44px] w-full rounded-xl border border-red-300 bg-white text-sm font-bold text-red-700" onClick={() => void remove()}>
+            ลบสมาชิกออกจากระบบ
+          </button>
         </>
       )}
     </>

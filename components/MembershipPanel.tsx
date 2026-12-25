@@ -8,7 +8,7 @@ import {
   type Membership,
 } from "@/lib/membership";
 
-export function MembershipPanel({ membership }: { membership: Membership }) {
+export function MembershipPanel({ membership, benefits }: { membership: Membership; benefits: Record<number, string> }) {
   const { yearSpend, startTier } = membership;
   const tier = getTier(membership.tier);
   const next = getNextTier(membership);
@@ -55,6 +55,17 @@ export function MembershipPanel({ membership }: { membership: Membership }) {
         )}
       </div>
 
+      <div className="space-y-2 rounded-2xl bg-[#faf7f2] p-4">
+        <p className="text-sm font-bold">สิทธิประโยชน์แต่ละระดับ</p>
+        {TIERS.map((t, i) =>
+          benefits[i] ? (
+            <div key={t.id} className={i === membership.tier ? "rounded-xl border border-amber-300 bg-white p-2" : "p-2"}>
+              <TierBadge tier={t} />
+              <p className="mt-1 text-xs whitespace-pre-line text-stone-600">{benefits[i]}</p>
+            </div>
+          ) : null
+        )}
+      </div>
     </section>
   );
 }

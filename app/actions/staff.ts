@@ -208,7 +208,7 @@ export async function earnMemberPoints(input: {
 
     if (error) {
       const message = error.message.includes("not_enough_items")
-        ? "ของสะสมไม่พอ ยังไม่ได้บันทึกการขาย"
+        ? "Souvenir ที่สะสมไม่พอ ยังไม่ได้บันทึกการขาย"
         : error.message.includes("not_enough_points")
         ? "แต้มไม่พอสำหรับ Reward นี้"
         : error.message.includes("reward_not_available")

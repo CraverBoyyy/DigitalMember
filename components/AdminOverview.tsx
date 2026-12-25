@@ -14,9 +14,9 @@ import {
 } from "lucide-react";
 import { getOwnerOverview } from "@/app/actions/admin";
 import { logoutStaff } from "@/app/actions/staff";
+import { AdminBenefits } from "@/components/AdminBenefits";
 import { AdminItems } from "@/components/AdminItems";
 import { AdminRewards } from "@/components/AdminRewards";
-import { MemberManager } from "@/components/MemberManager";
 import { TierBadge } from "@/components/TierBadge";
 import { getTier, TIERS } from "@/lib/membership";
 import { ToastBanner } from "@/components/ToastBanner";
@@ -43,7 +43,7 @@ export function AdminOverview({
   const [error, setError] = useState<string | null>(initialError);
   const [refreshing, setRefreshing] = useState<boolean>(false);
 
-  const [tab, setTab] = useState<"overview" | "reward" | "items" | "loyalty">("overview");
+  const [tab, setTab] = useState<"overview" | "reward" | "benefits">("overview");
 
   async function handleRefresh() {
     if (refreshing) return;
@@ -128,20 +128,27 @@ export function AdminOverview({
         )}
 
         <nav className="flex flex-wrap gap-2">
-          {([["overview", "ภาพรวม"], ["reward", "Reward ส่วนลด"], ["items", "ของแลก"], ["loyalty", "เพิ่ม Loyalty Card"]] as const).map(([key, label]) => (
+          {([["overview", "ภาพรวม"], ["reward", "Reward"], ["benefits", "สิทธิประโยชน์"]] as const).map(([key, label]) => (
             <button key={key} type="button" onClick={() => setTab(key)} aria-pressed={tab === key}
               className={`min-h-[44px] rounded-xl px-4 text-sm font-bold ${tab === key ? "bg-[#2c1e16] text-amber-50" : "border border-stone-200 bg-white"}`}>
               {label}
             </button>
           ))}
+          <Link href="/admin/loyalty" className="flex min-h-[44px] items-center rounded-xl border border-amber-300 bg-amber-50 px-4 text-sm font-bold">
+            Loyalty Card
+          </Link>
           <Link href="/admin/members" className="flex min-h-[44px] items-center rounded-xl border border-amber-300 bg-amber-50 px-4 text-sm font-bold">
             จัดการสมาชิก/แต้ม
           </Link>
         </nav>
 
-        {tab === "reward" && <AdminRewards />}
-        {tab === "items" && <AdminItems />}
-        {tab === "loyalty" && <MemberManager mode="loyalty" />}
+        {tab === "reward" && (
+          <>
+            <AdminRewards />
+            <AdminItems />
+          </>
+        )}
+        {tab === "benefits" && <AdminBenefits />}
         {tab === "overview" && (<>
         {/* 3 KPI Summary Cards */}
         <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">

@@ -15,7 +15,7 @@ const moveSchema = z.object({
 
 const itemSchema = z.object({
   id: z.string().uuid().optional(),
-  name: z.string().trim().min(1, "กรุณาตั้งชื่อของแลก").max(80),
+  name: z.string().trim().min(1, "กรุณาตั้งชื่อ Souvenir").max(80),
   points_cost: z.number().int().min(0).max(100000),
   active: z.boolean(),
 });
@@ -34,7 +34,7 @@ async function moveItem(
     const message = error.message.includes("not_enough_points")
       ? "แต้มไม่พอ"
       : error.message.includes("not_enough_items")
-        ? "ของสะสมไม่พอ"
+        ? "Souvenir ที่สะสมไม่พอ"
         : "ทำรายการไม่สำเร็จ กรุณาตรวจว่ารัน migration 004 แล้ว";
     return { success: false, error: message };
   }
@@ -57,7 +57,7 @@ export async function useItem(input: z.input<typeof moveSchema>) {
 export async function getItemRewards(): Promise<ActionResponse<ItemReward[]>> {
   if (!(await isAdminAuthenticated())) return { success: false, error: "กรุณายืนยัน PIN เจ้าของร้าน" };
   const { data, error } = await getSupabaseAdmin().from("item_rewards").select("*").order("created_at");
-  if (error) return { success: false, error: "โหลดของแลกไม่ได้ กรุณารัน migration 004" };
+  if (error) return { success: false, error: "โหลด Souvenirไม่ได้ กรุณารัน migration 004" };
   return { success: true, data: data as ItemReward[] };
 }
 

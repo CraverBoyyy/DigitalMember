@@ -42,7 +42,7 @@ export function AdminItems() {
 
   return (
     <section className="space-y-3 rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
-      <h2 className="text-base font-bold">ของแลกเป็นชิ้น</h2>
+      <h2 className="text-base font-bold">Souvenir</h2>
       {error && <ToastBanner type="error" message={error} onClose={() => setError(null)} />}
       <ul className="divide-y divide-stone-100">
         {items.map((i) => (
@@ -69,10 +69,10 @@ export function AdminItems() {
           if (await save({ id, name, points_cost: Number(cost), active })) reset();
         }}
       >
-        <input required aria-label="ชื่อของแลก" placeholder="ชื่อของ เช่น คุกกี้ 1 ชิ้น" className={input} value={name} onChange={(e) => setName(e.target.value)} />
+        <input required aria-label="ชื่อ Souvenir" placeholder="ชื่อของ เช่น คุกกี้ 1 ชิ้น" className={input} value={name} onChange={(e) => setName(e.target.value)} />
         <input required aria-label="แต้มต่อชิ้น" placeholder="แต้มต่อชิ้น" type="number" min={0} step={1} className={input} value={cost} onChange={(e) => setCost(e.target.value)} />
         <button type="submit" disabled={busy} className="min-h-[44px] rounded-xl bg-[#2c1e16] px-4 text-sm font-bold text-amber-50">
-          {id ? "บันทึกการแก้ไข" : "เพิ่มของแลก"}
+          {id ? "บันทึกการแก้ไข" : "เพิ่ม Souvenir"}
         </button>
         {id && <button type="button" className="ml-2 text-xs underline" onClick={reset}>ยกเลิก</button>}
       </form>

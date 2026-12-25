@@ -12,9 +12,9 @@ const panel = "space-y-2 rounded-3xl border border-stone-200 bg-white p-5 shadow
 export function RewardsPanel({ rewards, items }: RewardsPanelProps) {
   return (
     <>
-      {rewards.length > 0 && (
+      {(rewards.length > 0 || items) && (
         <section className={panel}>
-          <h2 className="text-base font-bold">สิทธิประโยชน์ของคุณ</h2>
+          <h2 className="text-base font-bold">Reward ของคุณ</h2>
           {rewards.map((r) => (
             <div key={r.id} className="rounded-2xl bg-[#faf7f2] p-3">
               <p className="text-sm font-bold">
@@ -28,13 +28,11 @@ export function RewardsPanel({ rewards, items }: RewardsPanelProps) {
             </div>
           ))}
           <p className="text-xs text-stone-500">แจ้งพนักงานเมื่อต้องการใช้สิทธิ์</p>
-        </section>
-      )}
 
-      {items && (
-        <section className={panel}>
-          <h2 className="text-base font-bold">ของสะสมของคุณ</h2>
-          {items.stack.length === 0 && <p className="text-xs text-stone-500">ยังไม่มีของสะสม</p>}
+          {items && (
+            <>
+          <h3 className="pt-2 text-sm font-bold">Souvenir ของคุณ</h3>
+          {items.stack.length === 0 && <p className="text-xs text-stone-500">ยังไม่มีSouvenir ที่สะสม</p>}
           {items.stack.map((i) => (
             <p key={i.item_id} className="flex justify-between rounded-2xl bg-[#faf7f2] p-3 text-sm font-bold">
               <span>{i.name}</span>
@@ -45,6 +43,8 @@ export function RewardsPanel({ rewards, items }: RewardsPanelProps) {
           {items.catalog.map((i) => (
             <p key={i.id} className="text-xs text-stone-600">{i.name} • {formatNumber(i.points_cost)} แต้ม</p>
           ))}
+            </>
+          )}
         </section>
       )}
     </>
