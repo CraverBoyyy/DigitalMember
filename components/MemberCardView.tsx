@@ -16,7 +16,7 @@ import { MembershipPanel } from "@/components/MembershipPanel";
 import type { Membership } from "@/lib/membership";
 import { getTier } from "@/lib/membership";
 import { RewardsPanel } from "@/components/RewardsPanel";
-import type { LoyaltyCardType, MemberReward } from "@/types/rewards";
+import type { MemberReward } from "@/types/rewards";
 import { ToastBanner } from "@/components/ToastBanner";
 import { ROUTES } from "@/lib/constants";
 import { publicEnv } from "@/lib/env";
@@ -25,6 +25,8 @@ import {
   formatThaiDateTime,
   maskPhoneNumber,
 } from "@/lib/format";
+import type { MemberItems } from "@/types/items";
+import { LoyaltyPanel } from "@/components/LoyaltyPanel";
 import type { Member, PointLog } from "@/types/database";
 
 export function MemberCardView() {
@@ -34,7 +36,8 @@ export function MemberCardView() {
   const [member, setMember] = useState<Member | null>(null);
   const [membership, setMembership] = useState<Membership | null>(null);
   const [rewards, setRewards] = useState<MemberReward[]>([]);
-  const [cardTypes, setCardTypes] = useState<LoyaltyCardType[]>([]);
+  const [items, setItems] = useState<MemberItems | null>(null);
+  const [tab, setTab] = useState<"tier" | "loyalty">("tier");
   const [logs, setLogs] = useState<PointLog[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
@@ -72,7 +75,7 @@ export function MemberCardView() {
       setLogs(res.data.logs);
       setMembership(res.data.membership);
       setRewards(res.data.rewards);
-      setCardTypes(res.data.cardTypes);
+      setItems(res.data.items);
       setLoading(false);
       setRefreshing(false);
 
@@ -234,9 +237,19 @@ export function MemberCardView() {
         </div>
       </section>
 
-      {membership && <MembershipPanel membership={membership} />}
+      {membership && (
+        <div className="grid grid-cols-2 gap-2">
+          {([["tier", "ระดับสมาชิก"], ["loyalty", "Loyalty Card"]] as const).map(([key, label]) => (
+            <button key={key} type="button" onClick={() => setTab(key)} aria-pressed={tab === key}
+              className={`min-h-[44px] rounded-xl text-sm font-bold ${tab === key ? "bg-[#2c1e16] text-amber-50" : "border border-stone-200 bg-white text-[#2c1e16]"}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {membership && (tab === "tier" ? <MembershipPanel membership={membership} /> : <LoyaltyPanel membership={membership} />)}
 
-      <RewardsPanel cards={membership?.cards ?? []} rewards={rewards} cardTypes={cardTypes} />
+      <RewardsPanel rewards={rewards} items={items} />
 
       {/* Mini Point History */}
       <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">

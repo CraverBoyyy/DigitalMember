@@ -1,16 +1,15 @@
 import { formatNumber, formatThaiDate } from "@/lib/format";
-import type { Membership } from "@/lib/membership";
-import { formatRewardDiscount, type LoyaltyCardType, type MemberReward } from "@/types/rewards";
+import type { MemberItems } from "@/types/items";
+import { formatRewardDiscount, type MemberReward } from "@/types/rewards";
 
 interface RewardsPanelProps {
-  cards: Membership["cards"];
   rewards: MemberReward[];
-  cardTypes: LoyaltyCardType[];
+  items: MemberItems | null;
 }
 
 const panel = "space-y-2 rounded-3xl border border-stone-200 bg-white p-5 shadow-sm";
 
-export function RewardsPanel({ cards, rewards, cardTypes }: RewardsPanelProps) {
+export function RewardsPanel({ rewards, items }: RewardsPanelProps) {
   return (
     <>
       {rewards.length > 0 && (
@@ -32,30 +31,20 @@ export function RewardsPanel({ cards, rewards, cardTypes }: RewardsPanelProps) {
         </section>
       )}
 
-      {(cards.length > 0 || cardTypes.length > 0) && (
+      {items && (
         <section className={panel}>
-          <h2 className="text-base font-bold">Loyalty Card</h2>
-          {cards.map((c) => (
-            <div key={`${c.name}-${c.endsAt}`} className="rounded-2xl bg-[#2c1e16] p-3 text-amber-50">
-              <p className="text-sm font-bold">{c.name} • ใช้งานอยู่</p>
-              <p className="text-xs text-amber-200">
-                ลด {c.discountPercent}% ถึง {formatThaiDate(c.endsAt)}
-              </p>
-            </div>
-          ))}
-          {cardTypes.map((c) => (
-            <div key={c.id} className="rounded-2xl bg-[#faf7f2] p-3">
-              <p className="text-sm font-bold">{c.name}</p>
-              <p className="text-xs text-stone-500">
-                ลด {c.discount_percent}% • {c.days} วัน • {formatNumber(Number(c.price_baht))} บาท
-              </p>
-            </div>
-          ))}
-          {cardTypes.length > 0 && (
-            <p className="text-xs text-stone-500">
-              สมัครและชำระเงินได้ที่หน้าร้าน ร้านจะเพิ่มบัตรให้ในบัตรสมาชิกของคุณ
+          <h2 className="text-base font-bold">ของสะสมของคุณ</h2>
+          {items.stack.length === 0 && <p className="text-xs text-stone-500">ยังไม่มีของสะสม</p>}
+          {items.stack.map((i) => (
+            <p key={i.item_id} className="flex justify-between rounded-2xl bg-[#faf7f2] p-3 text-sm font-bold">
+              <span>{i.name}</span>
+              <span>×{i.quantity}</span>
             </p>
-          )}
+          ))}
+          {items.catalog.length > 0 && <p className="pt-2 text-sm font-bold">แลกได้ที่หน้าร้าน</p>}
+          {items.catalog.map((i) => (
+            <p key={i.id} className="text-xs text-stone-600">{i.name} • {formatNumber(i.points_cost)} แต้ม</p>
+          ))}
         </section>
       )}
     </>

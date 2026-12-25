@@ -3,8 +3,10 @@
 import { z } from "zod";
 import { THAI_PHONE_REGEX } from "@/lib/constants";
 import type { Membership } from "@/lib/membership";
-import { getActiveCardTypes, getMemberRewards } from "@/lib/rewards-server";
-import type { LoyaltyCardType, MemberReward } from "@/types/rewards";
+import { getMemberRewards } from "@/lib/rewards-server";
+import type { MemberReward } from "@/types/rewards";
+import { getMemberItems } from "@/lib/items-server";
+import type { MemberItems } from "@/types/items";
 import { getMembership } from "@/lib/membership-server";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import type { ActionResponse, Member, PointLog } from "@/types/database";
@@ -33,7 +35,7 @@ export interface MemberWithLogs {
   logs: PointLog[];
   membership: Membership | null;
   rewards: MemberReward[];
-  cardTypes: LoyaltyCardType[];
+  items: MemberItems | null;
 }
 
 export async function checkOrGetMember(
@@ -65,14 +67,14 @@ export async function checkOrGetMember(
     if (!member) {
       return {
         success: true,
-        data: { member: null, logs: [], membership: null, rewards: [], cardTypes: [] },
+        data: { member: null, logs: [], membership: null, rewards: [], items: null },
       };
     }
 
-    const [membership, rewards, cardTypes] = await Promise.all([
+    const [membership, rewards, items] = await Promise.all([
       getMembership(member.id),
       getMemberRewards(member.id),
-      getActiveCardTypes(),
+      getMemberItems(member.id),
     ]);
 
     const { data: logs, error: logsError } = await supabaseAdmin
@@ -86,13 +88,13 @@ export async function checkOrGetMember(
     if (logsError) {
       return {
         success: true,
-        data: { member, logs: [], membership, rewards, cardTypes },
+        data: { member, logs: [], membership, rewards, items },
       };
     }
 
     return {
       success: true,
-      data: { member, logs: logs ?? [], membership, rewards, cardTypes },
+      data: { member, logs: logs ?? [], membership, rewards, items },
     };
   } catch (err) {
     const message =

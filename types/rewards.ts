@@ -16,15 +16,6 @@ export type MemberReward = Pick<
   "id" | "name" | "discount_type" | "discount_value" | "points_cost" | "expires_on"
 > & { remaining: number | null };
 
-export interface LoyaltyCardType {
-  id: string;
-  name: string;
-  price_baht: number;
-  discount_percent: number;
-  days: number;
-  active: boolean;
-}
-
 export function formatRewardDiscount(r: Pick<Reward, "discount_type" | "discount_value">): string {
   return r.discount_type === "percent"
     ? `ลด ${Number(r.discount_value)}%`

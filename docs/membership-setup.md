@@ -23,19 +23,12 @@
 
 Supabase > Table Editor > `black_invites` > Insert row: `member_id` (คัดลอกจากตาราง `members`) และ `expires_on` (เช่น 2027-12-31)
 
-## ขายบัตรรายปี
+## ติดตั้งส่วนใหม่
 
-1. ลูกค้าจ่ายเงินที่เคาน์เตอร์
-2. พนักงานสแกนบัตรสมาชิกในหน้า `/staff`
-3. กด "ขายบัตรรายปี" แล้วยืนยันว่ารับเงินแล้ว
+รัน `supabase/migrations/004_items_and_member_admin.sql` ใน Supabase > SQL Editor
 
-หากกดผิด ให้ลบแถวในตาราง `annual_passes` ที่ Supabase
+## การใช้งาน
 
-## Reward และ Loyalty Card
-
-1. รัน `supabase/migrations/003_rewards_loyalty.sql`
-2. ตั้ง `ADMIN_PIN` (6 หลัก ต่างจาก `STAFF_PIN`) แล้ว restart
-3. เจ้าของร้านเข้า `/admin` เพื่อสร้าง Reward, สร้างบัตร และเพิ่มบัตรให้ลูกค้าหลังรับเงิน
-4. พนักงานเลือก Reward ในหน้า `/staff` ก่อนยืนยันการขาย
-
-หากเพิ่มบัตรผิด ให้ลบแถวใน `member_loyalty_cards` ที่ Supabase
+- Loyalty Card = บัตรรายปี 399 บาท เปิดได้เฉพาะ `/admin` แท็บ "เพิ่ม Loyalty Card"
+- แก้ข้อมูลและเพิ่ม/ลบแต้ม: `/admin/members`
+- ของแลก: สร้างใน `/admin` แท็บ "ของแลก" แล้วพนักงานแลก/ใช้ในหน้า `/staff`

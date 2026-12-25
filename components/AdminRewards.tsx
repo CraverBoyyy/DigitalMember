@@ -2,17 +2,14 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
-  findMemberForGrant,
   getRewardSettings,
-  grantLoyaltyCard,
-  saveCardType,
   saveReward,
 } from "@/app/actions/rewards";
 import { TierBadge } from "@/components/TierBadge";
 import { ToastBanner } from "@/components/ToastBanner";
 import { formatNumber, formatThaiDate } from "@/lib/format";
 import { TIERS } from "@/lib/membership";
-import { formatRewardDiscount, type LoyaltyCardType, type Reward } from "@/types/rewards";
+import { formatRewardDiscount, type Reward } from "@/types/rewards";
 
 const EMPTY_REWARD = {
   id: undefined as string | undefined,
@@ -25,14 +22,6 @@ const EMPTY_REWARD = {
   expires_on: "",
 };
 
-const EMPTY_CARD = {
-  id: undefined as string | undefined,
-  name: "",
-  price_baht: "",
-  discount_percent: "",
-  days: "365",
-};
-
 const input =
   "min-h-[44px] w-full rounded-xl border border-stone-300 bg-white px-3 text-base";
 const button =
@@ -43,12 +32,7 @@ const panel = "space-y-3 rounded-3xl border border-stone-200 bg-white p-5 shadow
 
 export function AdminRewards() {
   const [rewards, setRewards] = useState<Reward[]>([]);
-  const [cardTypes, setCardTypes] = useState<LoyaltyCardType[]>([]);
   const [reward, setReward] = useState(EMPTY_REWARD);
-  const [card, setCard] = useState(EMPTY_CARD);
-  const [query, setQuery] = useState("");
-  const [member, setMember] = useState<{ id: string; display_name: string; member_code: string } | null>(null);
-  const [typeId, setTypeId] = useState("");
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
@@ -59,7 +43,6 @@ export function AdminRewards() {
       return;
     }
     setRewards(res.data.rewards);
-    setCardTypes(res.data.cardTypes);
   }, []);
 
   useEffect(() => {
@@ -96,53 +79,6 @@ export function AdminRewards() {
       "บันทึก Reward แล้ว"
     );
     if (ok) setReward(EMPTY_REWARD);
-  }
-
-  async function submitCard(e: React.FormEvent) {
-    e.preventDefault();
-    const ok = await run(
-      () =>
-        saveCardType({
-          id: card.id,
-          name: card.name,
-          price_baht: Number(card.price_baht),
-          discount_percent: Number(card.discount_percent),
-          days: Number(card.days),
-          active: cardTypes.find((c) => c.id === card.id)?.active ?? true,
-        }),
-      "บันทึกบัตรแล้ว"
-    );
-    if (ok) setCard(EMPTY_CARD);
-  }
-
-  async function searchMember(e: React.FormEvent) {
-    e.preventDefault();
-    setMember(null);
-    const res = await findMemberForGrant(query);
-    if (!res.success || !res.data) {
-      setToast({ type: "error", message: res.error ?? "ไม่พบสมาชิก" });
-      return;
-    }
-    setMember(res.data);
-  }
-
-  async function grant() {
-    const type = cardTypes.find((c) => c.id === typeId);
-    if (!member || !type) return;
-    if (!window.confirm(`รับเงิน ${type.price_baht} บาท และเปิด ${type.name} ให้ ${member.display_name}?`)) return;
-
-    let endsAt = "";
-    const ref = `admin-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const ok = await run(async () => {
-      const res = await grantLoyaltyCard({ memberId: member.id, typeId: type.id, ref });
-      endsAt = res.data?.endsAt ?? "";
-      return res;
-    }, "เปิดบัตรแล้ว");
-    if (ok) {
-      setToast({ type: "success", message: `เปิด ${type.name} แล้ว ใช้ได้ถึง ${formatThaiDate(endsAt)}` });
-      setMember(null);
-      setQuery("");
-    }
   }
 
   return (
@@ -259,85 +195,6 @@ export function AdminRewards() {
         </form>
       </section>
 
-      <section className={panel}>
-        <h2 className="text-base font-bold">Loyalty Card</h2>
-        <ul className="divide-y divide-stone-100">
-          {cardTypes.map((c) => (
-            <li key={c.id} className="flex items-center justify-between gap-2 py-2">
-              <p className={`text-sm ${c.active ? "" : "opacity-50"}`}>
-                <span className="font-bold">{c.name}</span> • {formatNumber(Number(c.price_baht))} บาท • ลด {c.discount_percent}% • {c.days} วัน
-              </p>
-              <div className="flex shrink-0 gap-1">
-                <button
-                  type="button"
-                  className={smallButton}
-                  onClick={() => setCard({ id: c.id, name: c.name, price_baht: String(c.price_baht), discount_percent: String(c.discount_percent), days: String(c.days) })}
-                >
-                  แก้ไข
-                </button>
-                <button
-                  type="button"
-                  className={smallButton}
-                  disabled={busy}
-                  onClick={() => void run(() => saveCardType({ ...c, price_baht: Number(c.price_baht), active: !c.active }), "อัปเดตแล้ว")}
-                >
-                  {c.active ? "ปิด" : "เปิด"}
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-
-        <form onSubmit={submitCard} className="space-y-3 rounded-2xl bg-[#faf7f2] p-3">
-          <p className="text-sm font-bold">{card.id ? "แก้ไขบัตร" : "สร้างบัตรใหม่"}</p>
-          <label className="block text-xs font-semibold">
-            ชื่อบัตร
-            <input required className={input} value={card.name} onChange={(e) => setCard({ ...card, name: e.target.value })} />
-          </label>
-          <div className="grid grid-cols-3 gap-3">
-            <label className="block text-xs font-semibold">
-              ราคา (บาท)
-              <input required type="number" min={0} className={input} value={card.price_baht} onChange={(e) => setCard({ ...card, price_baht: e.target.value })} />
-            </label>
-            <label className="block text-xs font-semibold">
-              ส่วนลด (%)
-              <input required type="number" min={0} max={100} step={1} className={input} value={card.discount_percent} onChange={(e) => setCard({ ...card, discount_percent: e.target.value })} />
-            </label>
-            <label className="block text-xs font-semibold">
-              อายุ (วัน)
-              <input required type="number" min={1} step={1} className={input} value={card.days} onChange={(e) => setCard({ ...card, days: e.target.value })} />
-            </label>
-          </div>
-          <div className="flex gap-2">
-            <button type="submit" disabled={busy} className={button}>บันทึกบัตร</button>
-            {card.id && (
-              <button type="button" className={smallButton} onClick={() => setCard(EMPTY_CARD)}>ยกเลิก</button>
-            )}
-          </div>
-        </form>
-
-        <div className="space-y-3 rounded-2xl border border-amber-200 p-3">
-          <p className="text-sm font-bold">เพิ่มบัตรให้ลูกค้า (หลังรับเงินแล้ว)</p>
-          <form onSubmit={searchMember} className="flex gap-2">
-            <input aria-label="เบอร์โทรหรือรหัสสมาชิก" placeholder="เบอร์โทรหรือรหัสสมาชิก" className={input} value={query} onChange={(e) => { setQuery(e.target.value); setMember(null); }} />
-            <button type="submit" className={button}>ค้นหา</button>
-          </form>
-          {member && (
-            <>
-              <p className="text-sm font-bold">{member.display_name} ({member.member_code})</p>
-              <select aria-label="เลือกบัตร" className={input} value={typeId} onChange={(e) => setTypeId(e.target.value)}>
-                <option value="">เลือกบัตร</option>
-                {cardTypes.filter((c) => c.active).map((c) => (
-                  <option key={c.id} value={c.id}>{c.name} ({formatNumber(Number(c.price_baht))} บาท)</option>
-                ))}
-              </select>
-              <button type="button" className={button} disabled={busy || !typeId} onClick={() => void grant()}>
-                ยืนยันรับเงินและเปิดบัตร
-              </button>
-            </>
-          )}
-        </div>
-      </section>
     </>
   );
 }

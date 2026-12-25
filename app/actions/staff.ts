@@ -2,13 +2,13 @@
 
 import { z } from "zod";
 import {
-  ANNUAL_PASS,
   getDiscountPercent,
   SPEND_THRESHOLDS,
   type Membership,
 } from "@/lib/membership";
 import { getMemberRewards } from "@/lib/rewards-server";
 import { getMembership } from "@/lib/membership-server";
+import { getMemberItems } from "@/lib/items-server";
 import { MAX_POINTS, MIN_POINTS, THAI_PHONE_REGEX } from "@/lib/constants";
 import {
   clearSession,
@@ -49,6 +49,7 @@ const earnPointsSchema = z.object({
     .max(100000, "ยอดบิลสูงผิดปกติ กรุณาตรวจสอบ"),
   note: z.string().trim().max(200, "หมายเหตุยาวเกินไป").nullable().optional(),
   rewardId: z.string().uuid().nullable().optional(),
+  item: z.object({ id: z.string().uuid(), quantity: z.number().int().min(1).max(100) }).nullable().optional(),
 });
 
 export async function verifyStaffPin(
@@ -140,6 +141,7 @@ export async function findMemberForStaff(
         ...data,
         membership: await getMembership(data.id),
         rewards: await getMemberRewards(data.id),
+        items: await getMemberItems(data.id),
       },
     };
   } catch (err) {
@@ -157,6 +159,7 @@ export async function earnMemberPoints(input: {
   billAmount: number;
   note?: string | null;
   rewardId?: string | null;
+  item?: { id: string; quantity: number } | null;
 }): Promise<
   ActionResponse<
     AddMemberPointsResult & { paid: number; reward_used: boolean; membership: Membership | null }
@@ -189,7 +192,7 @@ export async function earnMemberPoints(input: {
       };
     }
     // ส่วนลด แต้ม และการตัดสิทธิ์ Reward ทำใน transaction เดียวที่ฐานข้อมูล
-    const { data, error } = await supabaseAdmin.rpc("record_sale", {
+    const args = {
       p_member_id: parsed.data.memberId,
       p_points: parsed.data.points,
       p_bill: parsed.data.billAmount,
@@ -197,10 +200,16 @@ export async function earnMemberPoints(input: {
       p_note: parsed.data.note || null,
       p_reward_id: parsed.data.rewardId ?? null,
       p_thresholds: SPEND_THRESHOLDS,
-    });
+    };
+    const item = parsed.data.item;
+    const { data, error } = item
+      ? await supabaseAdmin.rpc("record_sale_with_item", { ...args, p_item_id: item.id, p_qty: item.quantity })
+      : await supabaseAdmin.rpc("record_sale", args);
 
     if (error) {
-      const message = error.message.includes("not_enough_points")
+      const message = error.message.includes("not_enough_items")
+        ? "ของสะสมไม่พอ ยังไม่ได้บันทึกการขาย"
+        : error.message.includes("not_enough_points")
         ? "แต้มไม่พอสำหรับ Reward นี้"
         : error.message.includes("reward_not_available")
           ? "Reward นี้ใช้ไม่ได้แล้ว กรุณาค้นหาสมาชิกใหม่"
@@ -222,45 +231,4 @@ export async function earnMemberPoints(input: {
         : "เกิดข้อผิดพลาดในการบันทึกแต้มสะสม";
     return { success: false, error: message };
   }
-}
-
-/** บันทึกการขายบัตรรายปีหลังพนักงานรับเงินแล้ว (paymentRef เดิมจะไม่เปิดซ้ำ) */
-export async function sellAnnualPass(input: {
-  memberId: string;
-  paymentRef: string;
-}): Promise<ActionResponse<Membership>> {
-  if (!(await isStaffAuthenticated())) {
-    return {
-      success: false,
-      error: "เซสชันพนักงานหมดอายุ กรุณากรอกรหัส PIN ใหม่อีกครั้ง",
-    };
-  }
-
-  const parsed = z
-    .object({ memberId: z.string().uuid(), paymentRef: z.string().min(8).max(100) })
-    .safeParse(input);
-  if (!parsed.success) {
-    return { success: false, error: "ข้อมูลการขายบัตรไม่ถูกต้อง" };
-  }
-
-  try {
-    // ราคาและจำนวนวันกำหนดจาก server เท่านั้น
-    const { error } = await getSupabaseAdmin().rpc("activate_annual_pass", {
-      p_member_id: parsed.data.memberId,
-      p_payment_ref: parsed.data.paymentRef,
-      p_amount: ANNUAL_PASS.priceBaht,
-      p_days: ANNUAL_PASS.days,
-    });
-    if (error) {
-      return { success: false, error: "เปิดบัตรรายปีไม่สำเร็จ กรุณาลองใหม่" };
-    }
-  } catch {
-    return { success: false, error: "ไม่สามารถเชื่อมต่อฐานข้อมูลได้" };
-  }
-
-  const membership = await getMembership(parsed.data.memberId);
-  if (!membership) {
-    return { success: false, error: "เปิดบัตรแล้ว แต่โหลดข้อมูลไม่สำเร็จ กรุณาค้นหาสมาชิกใหม่" };
-  }
-  return { success: true, data: membership };
 }

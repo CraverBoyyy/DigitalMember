@@ -1,7 +1,6 @@
 import { TierBadge } from "@/components/TierBadge";
 import { formatNumber, formatThaiDate } from "@/lib/format";
 import {
-  ANNUAL_PASS,
   TIERS,
   getDiscountPercent,
   getNextTier,
@@ -10,7 +9,7 @@ import {
 } from "@/lib/membership";
 
 export function MembershipPanel({ membership }: { membership: Membership }) {
-  const { yearSpend, passEndsAt, startTier } = membership;
+  const { yearSpend, startTier } = membership;
   const tier = getTier(membership.tier);
   const next = getNextTier(membership);
   const keep = TIERS[startTier].minSpend ?? 0;
@@ -56,18 +55,6 @@ export function MembershipPanel({ membership }: { membership: Membership }) {
         )}
       </div>
 
-      <div className="rounded-2xl bg-[#faf7f2] p-4">
-        <p className="text-sm font-bold">บัตรรายปี • ส่วนลด {ANNUAL_PASS.discountPercent}%</p>
-        <p className="mt-0.5 text-xs text-stone-500">
-          {passEndsAt
-            ? `ใช้ได้ถึง ${formatThaiDate(passEndsAt)}`
-            : `อายุ ${ANNUAL_PASS.days} วันนับจากวันสมัคร (ไม่รวมกับส่วนลดระดับสมาชิก)`}
-        </p>
-        <p className="mt-3 text-sm font-semibold text-[#2c1e16]">
-          {passEndsAt ? "ต่ออายุ" : "สมัคร"}ได้ที่เคาน์เตอร์ร้าน ราคา{" "}
-          {formatNumber(ANNUAL_PASS.priceBaht)} บาท
-        </p>
-      </div>
     </section>
   );
 }

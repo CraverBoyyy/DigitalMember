@@ -14,7 +14,9 @@ import {
 } from "lucide-react";
 import { getOwnerOverview } from "@/app/actions/admin";
 import { logoutStaff } from "@/app/actions/staff";
+import { AdminItems } from "@/components/AdminItems";
 import { AdminRewards } from "@/components/AdminRewards";
+import { MemberManager } from "@/components/MemberManager";
 import { TierBadge } from "@/components/TierBadge";
 import { getTier, TIERS } from "@/lib/membership";
 import { ToastBanner } from "@/components/ToastBanner";
@@ -40,6 +42,8 @@ export function AdminOverview({
   const [data, setData] = useState<OwnerOverviewData | null>(initialData);
   const [error, setError] = useState<string | null>(initialError);
   const [refreshing, setRefreshing] = useState<boolean>(false);
+
+  const [tab, setTab] = useState<"overview" | "reward" | "items" | "loyalty">("overview");
 
   async function handleRefresh() {
     if (refreshing) return;
@@ -123,6 +127,22 @@ export function AdminOverview({
           />
         )}
 
+        <nav className="flex flex-wrap gap-2">
+          {([["overview", "ภาพรวม"], ["reward", "Reward ส่วนลด"], ["items", "ของแลก"], ["loyalty", "เพิ่ม Loyalty Card"]] as const).map(([key, label]) => (
+            <button key={key} type="button" onClick={() => setTab(key)} aria-pressed={tab === key}
+              className={`min-h-[44px] rounded-xl px-4 text-sm font-bold ${tab === key ? "bg-[#2c1e16] text-amber-50" : "border border-stone-200 bg-white"}`}>
+              {label}
+            </button>
+          ))}
+          <Link href="/admin/members" className="flex min-h-[44px] items-center rounded-xl border border-amber-300 bg-amber-50 px-4 text-sm font-bold">
+            จัดการสมาชิก/แต้ม
+          </Link>
+        </nav>
+
+        {tab === "reward" && <AdminRewards />}
+        {tab === "items" && <AdminItems />}
+        {tab === "loyalty" && <MemberManager mode="loyalty" />}
+        {tab === "overview" && (<>
         {/* 3 KPI Summary Cards */}
         <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
@@ -184,7 +204,7 @@ export function AdminOverview({
                 </div>
               ))}
               <div className="rounded-2xl bg-amber-50 p-3 text-center">
-                <p className="text-[11px] font-bold text-amber-900">บัตรรายปี</p>
+                <p className="text-[11px] font-bold text-amber-900">Loyalty Card</p>
                 <p className="mt-2 text-2xl font-extrabold">
                   {formatNumber(data.membershipStats.activePasses)}
                 </p>
@@ -192,8 +212,6 @@ export function AdminOverview({
             </div>
           </section>
         )}
-
-        <AdminRewards />
 
         {/* Recent 20 Members */}
         <section className="overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-sm">
@@ -316,6 +334,7 @@ export function AdminOverview({
             </>
           )}
         </section>
+        </>)}
       </main>
     </div>
   );

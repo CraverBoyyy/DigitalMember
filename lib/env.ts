@@ -8,7 +8,7 @@ export const publicEnv = {
   supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL ?? "",
   liffId: process.env.NEXT_PUBLIC_LIFF_ID ?? "",
   mockLiff: process.env.NEXT_PUBLIC_MOCK_LIFF === "true",
-  shopName: process.env.NEXT_PUBLIC_SHOP_NAME?.trim() || "Bean & Brew Cafe",
+  shopName: process.env.NEXT_PUBLIC_SHOP_NAME?.trim() || "Combine Coffee",
 } as const;
 
 const serverEnvSchema = z.object({

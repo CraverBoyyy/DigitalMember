@@ -1,4 +1,5 @@
 import type { Membership } from "@/lib/membership";
+import type { MemberItems } from "@/types/items";
 import type { MemberReward } from "@/types/rewards";
 
 export interface Member {
@@ -16,6 +17,7 @@ export interface Member {
 export type MemberWithMembership = Member & {
   membership: Membership | null;
   rewards: MemberReward[];
+  items: MemberItems | null;
 };
 
 export interface PointLog {
