@@ -1,0 +1,709 @@
+diff --git a/.env.example b/.env.example
+index 1b46f8d..2089f7a 100644
+--- a/.env.example
++++ b/.env.example
+@@ -4,6 +4,5 @@ SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key
+ NEXT_PUBLIC_LIFF_ID=your_line_liff_id
+ NEXT_PUBLIC_MOCK_LIFF=false
+ 
+-NEXT_PUBLIC_SHOP_NAME=Bean & Brew Cafe
+ STAFF_PIN=123456
+ ADMIN_PIN=121231
+diff --git a/app/actions/club.ts b/app/actions/club.ts
+new file mode 100644
+index 0000000..490e3f2
+--- /dev/null
++++ b/app/actions/club.ts
+@@ -0,0 +1,85 @@
++"use server";
++
++import { z } from "zod";
++import { TIERS } from "@/lib/membership";
++import { isAdminAuthenticated } from "@/lib/staff-auth";
++import { getSupabaseAdmin } from "@/lib/supabase-admin";
++import type { ActionResponse, Member } from "@/types/database";
++
++const DENIED = { success: false as const, error: "กรุณายืนยัน PIN เจ้าของร้านอีกครั้ง" };
++const NEED_SQL = "ทำรายการไม่สำเร็จ กรุณาตรวจว่ารัน migration 005 แล้ว";
++const tierSchema = z.number().int().min(0).max(TIERS.length - 1);
++
++export type LoyaltyMember = Pick<Member, "id" | "display_name" | "phone_number" | "member_code"> & {
++  endsAt: string;
++};
++
++export async function getLoyaltyMembers(): Promise<ActionResponse<LoyaltyMember[]>> {
++  if (!(await isAdminAuthenticated())) return DENIED;
++  const { data, error } = await getSupabaseAdmin()
++    .from("annual_passes")
++    .select("ends_at, members(id, display_name, phone_number, member_code)")
++    .order("ends_at", { ascending: false })
++    .limit(1000);
++  if (error) return { success: false, error: "โหลดรายชื่อไม่สำเร็จ กรุณาตรวจว่ารัน migration 001 แล้ว" };
++  // เรียงจากวันหมดอายุไกลสุด จึงเก็บใบแรกของแต่ละคน
++  const byId = new Map<string, LoyaltyMember>();
++  for (const row of data) {
++    const m = row.members as unknown as Omit<LoyaltyMember, "endsAt">;
++    if (!byId.has(m.id)) byId.set(m.id, { ...m, endsAt: row.ends_at as string });
++  }
++  return { success: true, data: [...byId.values()] };
++}
++
++export async function deleteMember(memberId: string): Promise<ActionResponse<null>> {
++  if (!(await isAdminAuthenticated())) return DENIED;
++  if (!z.string().uuid().safeParse(memberId).success) return { success: false, error: "ข้อมูลไม่ถูกต้อง" };
++  const { error } = await getSupabaseAdmin().rpc("delete_member", { p_member_id: memberId });
++  return error ? { success: false, error: NEED_SQL } : { success: true, data: null };
++}
++
++export async function getTierOverride(
++  memberId: string
++): Promise<ActionResponse<{ tier: number; expires_on: string | null } | null>> {
++  if (!(await isAdminAuthenticated())) return DENIED;
++  const { data, error } = await getSupabaseAdmin()
++    .from("member_tier_overrides")
++    .select("tier, expires_on")
++    .eq("member_id", memberId)
++    .maybeSingle<{ tier: number; expires_on: string | null }>();
++  return error ? { success: false, error: NEED_SQL } : { success: true, data };
++}
++
++/** tier = null คือกลับไปคิดระดับอัตโนมัติ */
++export async function setTierOverride(input: {
++  memberId: string;
++  tier: number | null;
++  expiresOn: string | null;
++}): Promise<ActionResponse<null>> {
++  if (!(await isAdminAuthenticated())) return DENIED;
++  const parsed = z
++    .object({ memberId: z.string().uuid(), tier: tierSchema.nullable(), expiresOn: z.string().date().nullable() })
++    .safeParse(input);
++  if (!parsed.success) return { success: false, error: "ข้อมูลไม่ถูกต้อง" };
++  const { memberId, tier, expiresOn } = parsed.data;
++  const table = getSupabaseAdmin().from("member_tier_overrides");
++  const { error } =
++    tier === null
++      ? await table.delete().eq("member_id", memberId)
++      : await table.upsert({ member_id: memberId, tier, expires_on: expiresOn, updated_at: new Date().toISOString() });
++  return error ? { success: false, error: NEED_SQL } : { success: true, data: null };
++}
++
++export async function saveTierBenefits(tier: number, benefits: string): Promise<ActionResponse<null>> {
++  if (!(await isAdminAuthenticated())) return DENIED;
++  const parsed = z.object({ tier: tierSchema, benefits: z.string().trim().max(1000) }).safeParse({ tier, benefits });
++  if (!parsed.success) return { success: false, error: "ข้อความยาวเกินไป" };
++  const { error } = await getSupabaseAdmin().from("tier_benefits").upsert(parsed.data);
++  return error ? { success: false, error: NEED_SQL } : { success: true, data: null };
++}
++
++/** ลูกค้าอ่านได้ (ไม่มีข้อมูลส่วนตัว) */
++export async function getTierBenefits(): Promise<Record<number, string>> {
++  const { data } = await getSupabaseAdmin().from("tier_benefits").select("tier, benefits");
++  return Object.fromEntries((data ?? []).map((r) => [r.tier as number, r.benefits as string]));
++}
+diff --git a/app/actions/items.ts b/app/actions/items.ts
+index ca9f781..03a8171 100644
+--- a/app/actions/items.ts
++++ b/app/actions/items.ts
+@@ -15,7 +15,7 @@ const moveSchema = z.object({
+ 
+ const itemSchema = z.object({
+   id: z.string().uuid().optional(),
+-  name: z.string().trim().min(1, "กรุณาตั้งชื่อของแลก").max(80),
++  name: z.string().trim().min(1, "กรุณาตั้งชื่อ Souvenir").max(80),
+   points_cost: z.number().int().min(0).max(100000),
+   active: z.boolean(),
+ });
+@@ -34,7 +34,7 @@ async function moveItem(
+     const message = error.message.includes("not_enough_points")
+       ? "แต้มไม่พอ"
+       : error.message.includes("not_enough_items")
+-        ? "ของสะสมไม่พอ"
++        ? "Souvenir ที่สะสมไม่พอ"
+         : "ทำรายการไม่สำเร็จ กรุณาตรวจว่ารัน migration 004 แล้ว";
+     return { success: false, error: message };
+   }
+@@ -57,7 +57,7 @@ export async function useItem(input: z.input<typeof moveSchema>) {
+ export async function getItemRewards(): Promise<ActionResponse<ItemReward[]>> {
+   if (!(await isAdminAuthenticated())) return { success: false, error: "กรุณายืนยัน PIN เจ้าของร้าน" };
+   const { data, error } = await getSupabaseAdmin().from("item_rewards").select("*").order("created_at");
+-  if (error) return { success: false, error: "โหลดของแลกไม่ได้ กรุณารัน migration 004" };
++  if (error) return { success: false, error: "โหลด Souvenirไม่ได้ กรุณารัน migration 004" };
+   return { success: true, data: data as ItemReward[] };
+ }
+ 
+diff --git a/app/actions/staff.ts b/app/actions/staff.ts
+index 249109e..7aa9c28 100644
+--- a/app/actions/staff.ts
++++ b/app/actions/staff.ts
+@@ -208,7 +208,7 @@ export async function earnMemberPoints(input: {
+ 
+     if (error) {
+       const message = error.message.includes("not_enough_items")
+-        ? "ของสะสมไม่พอ ยังไม่ได้บันทึกการขาย"
++        ? "Souvenir ที่สะสมไม่พอ ยังไม่ได้บันทึกการขาย"
+         : error.message.includes("not_enough_points")
+         ? "แต้มไม่พอสำหรับ Reward นี้"
+         : error.message.includes("reward_not_available")
+diff --git a/app/admin/loyalty/page.tsx b/app/admin/loyalty/page.tsx
+new file mode 100644
+index 0000000..3a6571a
+--- /dev/null
++++ b/app/admin/loyalty/page.tsx
+@@ -0,0 +1,18 @@
++import Link from "next/link";
++import { redirect } from "next/navigation";
++import { LoyaltyMembers } from "@/components/LoyaltyMembers";
++import { ROUTES } from "@/lib/constants";
++import { isAdminAuthenticated } from "@/lib/staff-auth";
++
++export const dynamic = "force-dynamic";
++
++export default async function AdminLoyaltyPage() {
++  if (!(await isAdminAuthenticated())) redirect(ROUTES.admin);
++  return (
++    <main className="mx-auto min-h-dvh max-w-2xl space-y-4 px-4 py-6">
++      <Link href={ROUTES.admin} className="text-sm font-semibold underline">← กลับหน้า Admin</Link>
++      <h1 className="text-lg font-bold">Loyalty Card</h1>
++      <LoyaltyMembers />
++    </main>
++  );
++}
+diff --git a/components/AdminBenefits.tsx b/components/AdminBenefits.tsx
+new file mode 100644
+index 0000000..7ea4c5d
+--- /dev/null
++++ b/components/AdminBenefits.tsx
+@@ -0,0 +1,46 @@
++"use client";
++
++import { useEffect, useState } from "react";
++import { getTierBenefits, saveTierBenefits } from "@/app/actions/club";
++import { TierBadge } from "@/components/TierBadge";
++import { ToastBanner } from "@/components/ToastBanner";
++import { TIERS } from "@/lib/membership";
++
++export function AdminBenefits() {
++  const [text, setText] = useState<Record<number, string> | null>(null);
++  const [toast, setToast] = useState<{ type: "success" | "error"; message: string } | null>(null);
++
++  useEffect(() => {
++    void getTierBenefits().then(setText);
++  }, []);
++
++  async function save(tier: number) {
++    const res = await saveTierBenefits(tier, text?.[tier] ?? "");
++    setToast(res.success ? { type: "success", message: "บันทึกแล้ว" } : { type: "error", message: res.error ?? "ไม่สำเร็จ" });
++  }
++
++  return (
++    <section className="space-y-4 rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
++      <h2 className="text-base font-bold">สิทธิประโยชน์ของสมาชิกแต่ละขั้น</h2>
++      {toast && <ToastBanner type={toast.type} message={toast.message} onClose={() => setToast(null)} />}
++      {text &&
++        TIERS.map((t, i) => (
++          <div key={t.id} className="space-y-2">
++            <TierBadge tier={t} />
++            <textarea
++              aria-label={`สิทธิประโยชน์ ${t.name}`}
++              rows={3}
++              maxLength={1000}
++              placeholder="หนึ่งข้อต่อหนึ่งบรรทัด"
++              className="w-full rounded-xl border border-stone-300 p-3 text-base"
++              value={text[i] ?? ""}
++              onChange={(e) => setText({ ...text, [i]: e.target.value })}
++            />
++            <button type="button" className="min-h-[44px] rounded-xl bg-[#2c1e16] px-4 text-sm font-bold text-amber-50" onClick={() => void save(i)}>
++              บันทึก {t.name}
++            </button>
++          </div>
++        ))}
++    </section>
++  );
++}
+diff --git a/components/AdminItems.tsx b/components/AdminItems.tsx
+index 14e43db..42e325b 100644
+--- a/components/AdminItems.tsx
++++ b/components/AdminItems.tsx
+@@ -42,7 +42,7 @@ export function AdminItems() {
+ 
+   return (
+     <section className="space-y-3 rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+-      <h2 className="text-base font-bold">ของแลกเป็นชิ้น</h2>
++      <h2 className="text-base font-bold">Souvenir</h2>
+       {error && <ToastBanner type="error" message={error} onClose={() => setError(null)} />}
+       <ul className="divide-y divide-stone-100">
+         {items.map((i) => (
+@@ -69,10 +69,10 @@ export function AdminItems() {
+           if (await save({ id, name, points_cost: Number(cost), active })) reset();
+         }}
+       >
+-        <input required aria-label="ชื่อของแลก" placeholder="ชื่อของ เช่น คุกกี้ 1 ชิ้น" className={input} value={name} onChange={(e) => setName(e.target.value)} />
++        <input required aria-label="ชื่อ Souvenir" placeholder="ชื่อของ เช่น คุกกี้ 1 ชิ้น" className={input} value={name} onChange={(e) => setName(e.target.value)} />
+         <input required aria-label="แต้มต่อชิ้น" placeholder="แต้มต่อชิ้น" type="number" min={0} step={1} className={input} value={cost} onChange={(e) => setCost(e.target.value)} />
+         <button type="submit" disabled={busy} className="min-h-[44px] rounded-xl bg-[#2c1e16] px-4 text-sm font-bold text-amber-50">
+-          {id ? "บันทึกการแก้ไข" : "เพิ่มของแลก"}
++          {id ? "บันทึกการแก้ไข" : "เพิ่ม Souvenir"}
+         </button>
+         {id && <button type="button" className="ml-2 text-xs underline" onClick={reset}>ยกเลิก</button>}
+       </form>
+diff --git a/components/AdminOverview.tsx b/components/AdminOverview.tsx
+index b33ddd9..ef43d8f 100644
+--- a/components/AdminOverview.tsx
++++ b/components/AdminOverview.tsx
+@@ -14,9 +14,9 @@ import {
+ } from "lucide-react";
+ import { getOwnerOverview } from "@/app/actions/admin";
+ import { logoutStaff } from "@/app/actions/staff";
++import { AdminBenefits } from "@/components/AdminBenefits";
+ import { AdminItems } from "@/components/AdminItems";
+ import { AdminRewards } from "@/components/AdminRewards";
+-import { MemberManager } from "@/components/MemberManager";
+ import { TierBadge } from "@/components/TierBadge";
+ import { getTier, TIERS } from "@/lib/membership";
+ import { ToastBanner } from "@/components/ToastBanner";
+@@ -43,7 +43,7 @@ export function AdminOverview({
+   const [error, setError] = useState<string | null>(initialError);
+   const [refreshing, setRefreshing] = useState<boolean>(false);
+ 
+-  const [tab, setTab] = useState<"overview" | "reward" | "items" | "loyalty">("overview");
++  const [tab, setTab] = useState<"overview" | "reward" | "benefits">("overview");
+ 
+   async function handleRefresh() {
+     if (refreshing) return;
+@@ -128,20 +128,27 @@ export function AdminOverview({
+         )}
+ 
+         <nav className="flex flex-wrap gap-2">
+-          {([["overview", "ภาพรวม"], ["reward", "Reward ส่วนลด"], ["items", "ของแลก"], ["loyalty", "เพิ่ม Loyalty Card"]] as const).map(([key, label]) => (
++          {([["overview", "ภาพรวม"], ["reward", "Reward"], ["benefits", "สิทธิประโยชน์"]] as const).map(([key, label]) => (
+             <button key={key} type="button" onClick={() => setTab(key)} aria-pressed={tab === key}
+               className={`min-h-[44px] rounded-xl px-4 text-sm font-bold ${tab === key ? "bg-[#2c1e16] text-amber-50" : "border border-stone-200 bg-white"}`}>
+               {label}
+             </button>
+           ))}
++          <Link href="/admin/loyalty" className="flex min-h-[44px] items-center rounded-xl border border-amber-300 bg-amber-50 px-4 text-sm font-bold">
++            Loyalty Card
++          </Link>
+           <Link href="/admin/members" className="flex min-h-[44px] items-center rounded-xl border border-amber-300 bg-amber-50 px-4 text-sm font-bold">
+             จัดการสมาชิก/แต้ม
+           </Link>
+         </nav>
+ 
+-        {tab === "reward" && <AdminRewards />}
+-        {tab === "items" && <AdminItems />}
+-        {tab === "loyalty" && <MemberManager mode="loyalty" />}
++        {tab === "reward" && (
++          <>
++            <AdminRewards />
++            <AdminItems />
++          </>
++        )}
++        {tab === "benefits" && <AdminBenefits />}
+         {tab === "overview" && (<>
+         {/* 3 KPI Summary Cards */}
+         <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+diff --git a/components/AdminRewards.tsx b/components/AdminRewards.tsx
+index 5c5a6de..5706fed 100644
+--- a/components/AdminRewards.tsx
++++ b/components/AdminRewards.tsx
+@@ -86,7 +86,7 @@ export function AdminRewards() {
+       {toast && <ToastBanner type={toast.type} message={toast.message} onClose={() => setToast(null)} />}
+ 
+       <section className={panel}>
+-        <h2 className="text-base font-bold">Reward</h2>
++        <h2 className="text-base font-bold">Reward ส่วนลด</h2>
+         <ul className="divide-y divide-stone-100">
+           {rewards.map((r) => (
+             <li key={r.id} className="flex items-center justify-between gap-2 py-2">
+diff --git a/components/LoyaltyMembers.tsx b/components/LoyaltyMembers.tsx
+new file mode 100644
+index 0000000..4d11ce4
+--- /dev/null
++++ b/components/LoyaltyMembers.tsx
+@@ -0,0 +1,52 @@
++"use client";
++
++import { useCallback, useEffect, useState } from "react";
++import { getLoyaltyMembers, type LoyaltyMember } from "@/app/actions/club";
++import { MemberManager } from "@/components/MemberManager";
++import { ToastBanner } from "@/components/ToastBanner";
++import { formatPhoneNumber, formatThaiDate } from "@/lib/format";
++
++export function LoyaltyMembers() {
++  const [list, setList] = useState<LoyaltyMember[] | null>(null);
++  const [query, setQuery] = useState("");
++  const [error, setError] = useState<string | null>(null);
++
++  const load = useCallback(async () => {
++    const res = await getLoyaltyMembers();
++    if (res.data) setList(res.data);
++    else setError(res.error ?? "โหลดไม่สำเร็จ");
++  }, []);
++  useEffect(() => {
++    void load();
++  }, [load]);
++
++  const q = query.trim().toLowerCase();
++  const shown = (list ?? []).filter((m) =>
++    [m.display_name, m.phone_number, m.member_code].some((v) => v.toLowerCase().includes(q))
++  );
++  const now = Date.now();
++
++  return (
++    <>
++      {error && <ToastBanner type="error" message={error} onClose={() => setError(null)} />}
++      <section className="space-y-3 rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
++        <h2 className="text-base font-bold">
++          ลูกค้าที่สมัคร ({(list ?? []).filter((m) => Date.parse(m.endsAt) > now).length} คนที่ยังใช้งาน)
++        </h2>
++        <input aria-label="ค้นหา" placeholder="ชื่อ เบอร์โทร หรือรหัสสมาชิก" className="min-h-[44px] w-full rounded-xl border border-stone-300 px-3 text-base" value={query} onChange={(e) => setQuery(e.target.value)} />
++        {list && shown.length === 0 && <p className="text-sm text-stone-500">ไม่พบรายชื่อ</p>}
++        <ul className="divide-y divide-stone-100">
++          {shown.map((m) => (
++            <li key={m.id} className="py-2 text-sm">
++              <b>{m.display_name}</b> • {m.member_code} • {formatPhoneNumber(m.phone_number)}
++              <span className={`block text-xs ${Date.parse(m.endsAt) > now ? "text-emerald-700" : "text-red-700"}`}>
++                {Date.parse(m.endsAt) > now ? "ใช้งานอยู่ ถึง" : "หมดอายุ"} {formatThaiDate(m.endsAt)}
++              </span>
++            </li>
++          ))}
++        </ul>
++      </section>
++      <MemberManager mode="loyalty" onGranted={() => void load()} />
++    </>
++  );
++}
+diff --git a/components/MemberCardView.tsx b/components/MemberCardView.tsx
+index 6000b04..eaf2b3e 100644
+--- a/components/MemberCardView.tsx
++++ b/components/MemberCardView.tsx
+@@ -26,6 +26,7 @@ import {
+   maskPhoneNumber,
+ } from "@/lib/format";
+ import type { MemberItems } from "@/types/items";
++import { getTierBenefits } from "@/app/actions/club";
+ import { LoyaltyPanel } from "@/components/LoyaltyPanel";
+ import type { Member, PointLog } from "@/types/database";
+ 
+@@ -37,6 +38,7 @@ export function MemberCardView() {
+   const [membership, setMembership] = useState<Membership | null>(null);
+   const [rewards, setRewards] = useState<MemberReward[]>([]);
+   const [items, setItems] = useState<MemberItems | null>(null);
++  const [benefits, setBenefits] = useState<Record<number, string>>({});
+   const [tab, setTab] = useState<"tier" | "loyalty">("tier");
+   const [logs, setLogs] = useState<PointLog[]>([]);
+   const [loading, setLoading] = useState<boolean>(true);
+@@ -76,6 +78,7 @@ export function MemberCardView() {
+       setMembership(res.data.membership);
+       setRewards(res.data.rewards);
+       setItems(res.data.items);
++      void getTierBenefits().then(setBenefits);
+       setLoading(false);
+       setRefreshing(false);
+ 
+@@ -247,7 +250,7 @@ export function MemberCardView() {
+           ))}
+         </div>
+       )}
+-      {membership && (tab === "tier" ? <MembershipPanel membership={membership} /> : <LoyaltyPanel membership={membership} />)}
++      {membership && (tab === "tier" ? <MembershipPanel membership={membership} benefits={benefits} /> : <LoyaltyPanel membership={membership} />)}
+ 
+       <RewardsPanel rewards={rewards} items={items} />
+ 
+diff --git a/components/MemberManager.tsx b/components/MemberManager.tsx
+index bc17dfd..c69c769 100644
+--- a/components/MemberManager.tsx
++++ b/components/MemberManager.tsx
+@@ -2,9 +2,10 @@
+ 
+ import { useState } from "react";
+ import { adjustPoints, grantLoyaltyMember, searchMembers, updateMember } from "@/app/actions/members-admin";
++import { deleteMember, getTierOverride, setTierOverride } from "@/app/actions/club";
+ import { ToastBanner } from "@/components/ToastBanner";
+ import { formatNumber, formatThaiDate } from "@/lib/format";
+-import { ANNUAL_PASS } from "@/lib/membership";
++import { ANNUAL_PASS, TIERS } from "@/lib/membership";
+ import type { Member } from "@/types/database";
+ 
+ const input = "min-h-[44px] w-full rounded-xl border border-stone-300 bg-white px-3 text-base";
+@@ -13,7 +14,9 @@ const panel = "space-y-3 rounded-3xl border border-stone-200 bg-white p-5 shadow
+ const newRef = () => `admin-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+ 
+ /** mode "edit" = แก้ข้อมูล/แต้ม, "loyalty" = เปิด Loyalty Card */
+-export function MemberManager({ mode }: { mode: "edit" | "loyalty" }) {
++export function MemberManager({ mode, onGranted }: { mode: "edit" | "loyalty"; onGranted?: () => void }) {
++  const [tier, setTier] = useState("");
++  const [expires, setExpires] = useState("");
+   const [query, setQuery] = useState("");
+   const [results, setResults] = useState<Member[]>([]);
+   const [member, setMember] = useState<Member | null>(null);
+@@ -45,8 +48,42 @@ export function MemberManager({ mode }: { mode: "edit" | "loyalty" }) {
+     setAmount("");
+     setReason("");
+     setRef(newRef());
++    setTier("");
++    setExpires("");
++    if (mode === "edit") {
++      void getTierOverride(m.id).then((res) => {
++        if (!res.success) return fail(res.error);
++        setTier(res.data ? String(res.data.tier) : "");
++        setExpires(res.data?.expires_on ?? "");
++      });
++    }
+   }
+ 
++  const saveTier = () =>
++    run(async () => {
++      const res = await setTierOverride({
++        memberId: member!.id,
++        tier: tier === "" ? null : Number(tier),
++        expiresOn: expires || null,
++      });
++      if (!res.success) return fail(res.error);
++      done("บันทึกระดับแล้ว");
++    });
++
++  const remove = () =>
++    run(async () => {
++      const typed = window.prompt(
++        `ลบ ${member!.display_name} พร้อมแต้มและประวัติทั้งหมด กู้คืนไม่ได้\nพิมพ์รหัส ${member!.member_code} เพื่อยืนยัน`
++      );
++      if (typed === null) return;
++      if (typed.trim().toUpperCase() !== member!.member_code.toUpperCase()) return fail("รหัสไม่ตรง ยังไม่ได้ลบ");
++      const res = await deleteMember(member!.id);
++      if (!res.success) return fail(res.error);
++      setResults((list) => list.filter((m) => m.id !== member!.id));
++      setMember(null);
++      done("ลบสมาชิกแล้ว");
++    });
++
+   const search = () =>
+     run(async () => {
+       setMember(null);
+@@ -89,6 +126,7 @@ export function MemberManager({ mode }: { mode: "edit" | "loyalty" }) {
+       if (!res.data) return fail(res.error);
+       setRef(newRef());
+       setMember(null);
++      onGranted?.();
+       done(`เปิด Loyalty Card แล้ว ใช้ได้ถึง ${formatThaiDate(res.data)}`);
+     });
+ 
+@@ -138,6 +176,25 @@ export function MemberManager({ mode }: { mode: "edit" | "loyalty" }) {
+               <button type="button" disabled={busy} className="min-h-[44px] rounded-xl border border-red-300 px-4 text-sm font-bold text-red-700" onClick={() => void changePoints(-1)}>− ลบแต้ม</button>
+             </div>
+           </section>
++          <section className={panel}>
++            <h2 className="text-base font-bold">ระดับสมาชิก (ตั้งโดยแอดมิน)</h2>
++            <select aria-label="ระดับ" className={input} value={tier} onChange={(e) => setTier(e.target.value)}>
++              <option value="">อัตโนมัติตามยอดซื้อ</option>
++              {TIERS.map((t, i) => (
++                <option key={t.id} value={i}>{t.name}</option>
++              ))}
++            </select>
++            {tier !== "" && (
++              <label className="block text-xs font-semibold">
++                ใช้ถึงวันที่ (ว่าง = ไม่มีกำหนด)
++                <input type="date" className={input} value={expires} onChange={(e) => setExpires(e.target.value)} />
++              </label>
++            )}
++            <button type="button" disabled={busy} className={button} onClick={() => void saveTier()}>บันทึกระดับ</button>
++          </section>
++          <button type="button" disabled={busy} className="min-h-[44px] w-full rounded-xl border border-red-300 bg-white text-sm font-bold text-red-700" onClick={() => void remove()}>
++            ลบสมาชิกออกจากระบบ
++          </button>
+         </>
+       )}
+     </>
+diff --git a/components/MembershipPanel.tsx b/components/MembershipPanel.tsx
+index fa1b0d0..91564da 100644
+--- a/components/MembershipPanel.tsx
++++ b/components/MembershipPanel.tsx
+@@ -8,7 +8,7 @@ import {
+   type Membership,
+ } from "@/lib/membership";
+ 
+-export function MembershipPanel({ membership }: { membership: Membership }) {
++export function MembershipPanel({ membership, benefits }: { membership: Membership; benefits: Record<number, string> }) {
+   const { yearSpend, startTier } = membership;
+   const tier = getTier(membership.tier);
+   const next = getNextTier(membership);
+@@ -55,6 +55,17 @@ export function MembershipPanel({ membership }: { membership: Membership }) {
+         )}
+       </div>
+ 
++      <div className="space-y-2 rounded-2xl bg-[#faf7f2] p-4">
++        <p className="text-sm font-bold">สิทธิประโยชน์แต่ละระดับ</p>
++        {TIERS.map((t, i) =>
++          benefits[i] ? (
++            <div key={t.id} className={i === membership.tier ? "rounded-xl border border-amber-300 bg-white p-2" : "p-2"}>
++              <TierBadge tier={t} />
++              <p className="mt-1 text-xs whitespace-pre-line text-stone-600">{benefits[i]}</p>
++            </div>
++          ) : null
++        )}
++      </div>
+     </section>
+   );
+ }
+diff --git a/components/RewardsPanel.tsx b/components/RewardsPanel.tsx
+index ad531d7..b037a9f 100644
+--- a/components/RewardsPanel.tsx
++++ b/components/RewardsPanel.tsx
+@@ -12,9 +12,9 @@ const panel = "space-y-2 rounded-3xl border border-stone-200 bg-white p-5 shadow
+ export function RewardsPanel({ rewards, items }: RewardsPanelProps) {
+   return (
+     <>
+-      {rewards.length > 0 && (
++      {(rewards.length > 0 || items) && (
+         <section className={panel}>
+-          <h2 className="text-base font-bold">สิทธิประโยชน์ของคุณ</h2>
++          <h2 className="text-base font-bold">Reward ของคุณ</h2>
+           {rewards.map((r) => (
+             <div key={r.id} className="rounded-2xl bg-[#faf7f2] p-3">
+               <p className="text-sm font-bold">
+@@ -28,13 +28,11 @@ export function RewardsPanel({ rewards, items }: RewardsPanelProps) {
+             </div>
+           ))}
+           <p className="text-xs text-stone-500">แจ้งพนักงานเมื่อต้องการใช้สิทธิ์</p>
+-        </section>
+-      )}
+ 
+-      {items && (
+-        <section className={panel}>
+-          <h2 className="text-base font-bold">ของสะสมของคุณ</h2>
+-          {items.stack.length === 0 && <p className="text-xs text-stone-500">ยังไม่มีของสะสม</p>}
++          {items && (
++            <>
++          <h3 className="pt-2 text-sm font-bold">Souvenir ของคุณ</h3>
++          {items.stack.length === 0 && <p className="text-xs text-stone-500">ยังไม่มีSouvenir ที่สะสม</p>}
+           {items.stack.map((i) => (
+             <p key={i.item_id} className="flex justify-between rounded-2xl bg-[#faf7f2] p-3 text-sm font-bold">
+               <span>{i.name}</span>
+@@ -45,6 +43,8 @@ export function RewardsPanel({ rewards, items }: RewardsPanelProps) {
+           {items.catalog.map((i) => (
+             <p key={i.id} className="text-xs text-stone-600">{i.name} • {formatNumber(i.points_cost)} แต้ม</p>
+           ))}
++            </>
++          )}
+         </section>
+       )}
+     </>
+diff --git a/components/StaffItems.tsx b/components/StaffItems.tsx
+index bd86cb5..e2f1c65 100644
+--- a/components/StaffItems.tsx
++++ b/components/StaffItems.tsx
+@@ -38,7 +38,7 @@ export function StaffItems(p: Props) {
+ 
+   return (
+     <div className="mb-5 space-y-3 rounded-2xl border border-stone-200 p-3">
+-      <p className="text-sm font-bold">ของแลก • ใช้ไปแล้ว {formatNumber(p.items.usedCount)} ชิ้น</p>
++      <p className="text-sm font-bold">Souvenir • ใช้ไปแล้ว {formatNumber(p.items.usedCount)} ชิ้น</p>
+ 
+       <div className="flex gap-2">
+         <select aria-label="แลกของ" className={`${field} min-w-0 flex-1`} value={redeemId} onChange={(e) => setRedeemId(e.target.value)}>
+@@ -54,12 +54,12 @@ export function StaffItems(p: Props) {
+       </div>
+ 
+       {p.items.stack.length === 0 ? (
+-        <p className="text-xs text-stone-500">ยังไม่มีของสะสม</p>
++        <p className="text-xs text-stone-500">ยังไม่มีSouvenir ที่สะสม</p>
+       ) : (
+         <>
+           <div className="flex gap-2">
+-            <select aria-label="ใช้ของสะสม" className={`${field} min-w-0 flex-1`} value={p.useItemId} onChange={(e) => p.onSelect(e.target.value)}>
+-              <option value="">ไม่ใช้ของสะสม</option>
++            <select aria-label="ใช้Souvenir ที่สะสม" className={`${field} min-w-0 flex-1`} value={p.useItemId} onChange={(e) => p.onSelect(e.target.value)}>
++              <option value="">ไม่ใช้Souvenir ที่สะสม</option>
+               {p.items.stack.map((s) => (
+                 <option key={s.item_id} value={s.item_id}>{s.name} (มี {s.quantity})</option>
+               ))}
+diff --git a/docs/membership-setup.md b/docs/membership-setup.md
+index 65ff877..03211a5 100644
+--- a/docs/membership-setup.md
++++ b/docs/membership-setup.md
+@@ -27,6 +27,8 @@ Supabase > Table Editor > `black_invites` > Insert row: `member_id` (คัด
+ 
+ รัน `supabase/migrations/004_items_and_member_admin.sql` ใน Supabase > SQL Editor
+ 
++รันต่อด้วย `supabase/migrations/005_loyalty_admin_tiers.sql`
++
+ ## การใช้งาน
+ 
+ - Loyalty Card = บัตรรายปี 399 บาท เปิดได้เฉพาะ `/admin` แท็บ "เพิ่ม Loyalty Card"
+diff --git a/lib/env.ts b/lib/env.ts
+index 8058b24..6632da5 100644
+--- a/lib/env.ts
++++ b/lib/env.ts
+@@ -8,7 +8,7 @@ export const publicEnv = {
+   supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL ?? "",
+   liffId: process.env.NEXT_PUBLIC_LIFF_ID ?? "",
+   mockLiff: process.env.NEXT_PUBLIC_MOCK_LIFF === "true",
+-  shopName: process.env.NEXT_PUBLIC_SHOP_NAME?.trim() || "Combine Coffee",
++  shopName: "Combine Coffee",
+ } as const;
+ 
+ const serverEnvSchema = z.object({
+diff --git a/supabase/migrations/005_loyalty_admin_tiers.sql b/supabase/migrations/005_loyalty_admin_tiers.sql
+new file mode 100644
+index 0000000..318e42b
+--- /dev/null
++++ b/supabase/migrations/005_loyalty_admin_tiers.sql
+@@ -0,0 +1,58 @@
++-- กำหนดระดับโดยแอดมิน + สิทธิประโยชน์แต่ละระดับ + ลบสมาชิก (รันหลัง 001-004) รันซ้ำได้
++create table if not exists public.member_tier_overrides (
++  member_id uuid primary key references public.members(id) on delete cascade,
++  tier int not null check (tier between 0 and 4),
++  expires_on date,
++  updated_at timestamptz not null default now()
++);
++create table if not exists public.tier_benefits (
++  tier int primary key check (tier between 0 and 4),
++  benefits text not null default ''
++);
++alter table public.member_tier_overrides enable row level security;
++alter table public.tier_benefits enable row level security;
++
++-- ครอบฟังก์ชัน member_tiers เดิม เพื่อให้ส่วนลดและ Reward ใช้ระดับที่แอดมินตั้งด้วย
++do $$ begin
++  if to_regprocedure('public.member_tiers_auto(uuid[], integer[])') is null then
++    if to_regprocedure('public.member_tiers(uuid[], integer[])') is null then
++      raise exception 'ไม่พบฟังก์ชัน member_tiers: ต้องรัน 002_spend_tiers.sql ก่อน';
++    end if;
++    alter function public.member_tiers(uuid[], integer[]) rename to member_tiers_auto;
++  end if;
++end $$;
++
++create or replace function public.member_tiers(p_member_ids uuid[], p_thresholds int[])
++returns table (member_id uuid, start_tier int, tier int, year_spend numeric)
++language sql stable set search_path = public as $$
++  select a.member_id::uuid,
++         coalesce(o.tier, a.start_tier)::int,
++         coalesce(o.tier, a.tier)::int,
++         a.year_spend::numeric
++  from member_tiers_auto(p_member_ids, p_thresholds) a
++  left join member_tier_overrides o
++    on o.member_id = a.member_id
++   and (o.expires_on is null or o.expires_on >= (now() at time zone 'Asia/Bangkok')::date);
++$$;
++
++-- ลบสมาชิกพร้อมข้อมูลในทุกตารางที่อ้างถึง members โดยตรง
++create or replace function public.delete_member(p_member_id uuid)
++returns void language plpgsql set search_path = public as $$
++declare r record;
++begin
++  for r in
++    select c.conrelid::regclass as tbl, a.attname as col
++    from pg_constraint c
++    join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
++    where c.contype = 'f' and c.confrelid = 'public.members'::regclass and array_length(c.conkey, 1) = 1
++  loop
++    execute format('delete from %s where %I = $1', r.tbl, r.col) using p_member_id;
++  end loop;
++  delete from members where id = p_member_id;
++  if not found then raise exception 'member_not_found'; end if;
++end $$;
++
++revoke execute on function public.member_tiers(uuid[], integer[]) from public, anon, authenticated;
++revoke execute on function public.delete_member(uuid) from public, anon, authenticated;
++grant execute on function public.member_tiers(uuid[], integer[]) to service_role;
++grant execute on function public.delete_member(uuid) to service_role;
