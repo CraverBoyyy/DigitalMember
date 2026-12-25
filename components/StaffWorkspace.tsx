@@ -8,8 +8,6 @@ import {
   BarChart3,
   Calculator,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Coffee,
   Loader2,
   LogOut,
@@ -34,6 +32,7 @@ import {
   POINT_PRESETS,
   ROUTES,
 } from "@/lib/constants";
+import { formatRewardDiscount } from "@/types/rewards";
 import { publicEnv } from "@/lib/env";
 import { formatNumber, formatPhoneNumber, formatThaiDate } from "@/lib/format";
 import type { AddMemberPointsResult, MemberWithMembership } from "@/types/database";
@@ -59,14 +58,15 @@ export function StaffWorkspace() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [points, setPoints] = useState<string>("1");
-  const [showExtras, setShowExtras] = useState<boolean>(false);
   const [billAmount, setBillAmount] = useState<string>("");
   const [note, setNote] = useState<string>("");
+  const [rewardId, setRewardId] = useState<string>("");
   const [submittingPoints, setSubmittingPoints] = useState<boolean>(false);
 
   const [successResult, setSuccessResult] = useState<{
     pointsAdded: number;
-    result: AddMemberPointsResult;
+    result: AddMemberPointsResult & { paid: number; reward_used: boolean; membership: MemberWithMembership["membership"] };
+    upgraded: boolean;
   } | null>(null);
 
   const membership = selectedMember?.membership ?? null;
@@ -97,6 +97,19 @@ export function StaffWorkspace() {
     setPassRef(`counter-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   }
 
+  const reward = selectedMember?.rewards.find((r) => r.id === rewardId) ?? null;
+
+  /** ยอดเก็บจริง: ส่วนลดบัตรกับ Reward ไม่บวกกัน ใช้อันที่จ่ายน้อยกว่า */
+  function amountDue(bill: number) {
+    const byCard = applyDiscount(bill, discount);
+    if (!reward) return byCard;
+    const byReward =
+      reward.discount_type === "percent"
+        ? applyDiscount(bill, Number(reward.discount_value))
+        : Math.max(bill - Number(reward.discount_value), 0);
+    return Math.min(byCard, byReward);
+  }
+
   async function lookupMember(query: string) {
     const trimmed = query.trim();
     if (!trimmed || searching) return;
@@ -113,6 +126,7 @@ export function StaffWorkspace() {
     }
 
     setSelectedMember(res.data);
+    setRewardId("");
     setPassRef(`counter-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     setPoints("1");
     setBillAmount("");
@@ -126,7 +140,7 @@ export function StaffWorkspace() {
 
   function handleAutoCalcPoints() {
     // คิดแต้มจากยอดที่จ่ายจริงหลังหักส่วนลด
-    const parsedBill = applyDiscount(Number(billAmount), discount);
+    const parsedBill = amountDue(Number(billAmount));
     if (!Number.isFinite(parsedBill) || parsedBill < BAHT_PER_POINT) {
       setErrorMessage(`ยอดหลังหักส่วนลดต้องอย่างน้อย ${BAHT_PER_POINT} บาทเพื่อคำนวณอัตโนมัติ`);
       return;
@@ -154,9 +168,8 @@ export function StaffWorkspace() {
       return;
     }
 
-    const parsedBill =
-      billAmount.trim().length > 0 ? Number(billAmount) : null;
-    if (parsedBill !== null && (!Number.isFinite(parsedBill) || parsedBill < 0)) {
+    const parsedBill = Number(billAmount);
+    if (!Number.isFinite(parsedBill) || parsedBill <= 0) {
       setErrorMessage("กรุณากรอกยอดบิลให้ถูกต้อง");
       return;
     }
@@ -169,6 +182,7 @@ export function StaffWorkspace() {
       points: numericPoints,
       billAmount: parsedBill,
       note: note.trim() || null,
+      rewardId: rewardId || null,
     });
 
     setSubmittingPoints(false);
@@ -181,6 +195,7 @@ export function StaffWorkspace() {
     setSuccessResult({
       pointsAdded: numericPoints,
       result: res.data,
+      upgraded: (res.data.membership?.tier ?? 0) > (membership?.tier ?? 0),
     });
   }
 
@@ -191,7 +206,7 @@ export function StaffWorkspace() {
     setPoints("1");
     setBillAmount("");
     setNote("");
-    setShowExtras(false);
+    setRewardId("");
     setErrorMessage(null);
   }
 
@@ -347,7 +362,7 @@ export function StaffWorkspace() {
             {membership && (
               <div className="mb-5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3">
                 <div className="flex items-center justify-between">
-                  <TierBadge tier={getTier(membership.yearPoints)} />
+                  <TierBadge tier={getTier(membership.tier)} />
                   <span className="text-2xl font-extrabold text-emerald-700">
                     ส่วนลด {discount}%
                   </span>
@@ -355,12 +370,12 @@ export function StaffWorkspace() {
                 <p className="mt-1 text-xs text-stone-600">
                   {membership.passEndsAt
                     ? `บัตรรายปีถึง ${formatThaiDate(membership.passEndsAt)}`
-                    : "ไม่มีบัตรรายปี"} • แต้มปีนี้{" "}
-                  {formatNumber(membership.yearPoints)}
+                    : "ไม่มีบัตรรายปี"} • ยอดซื้อปีนี้{" "}
+                  {formatNumber(membership.yearSpend)} บาท
                 </p>
                 {Number(billAmount) > 0 && (
                   <p className="mt-2 text-base font-bold text-[#2c1e16]">
-                    เก็บเงิน {formatNumber(applyDiscount(Number(billAmount), discount))} บาท
+                    เก็บเงิน {formatNumber(amountDue(Number(billAmount)))} บาท
                   </p>
                 )}
                 <button
@@ -373,6 +388,41 @@ export function StaffWorkspace() {
                   {membership.passEndsAt ? "ต่ออายุบัตรรายปี" : "ขายบัตรรายปี"} {ANNUAL_PASS.priceBaht} บาท
                 </button>
               </div>
+            )}
+
+            {membership?.cards.map((c) => (
+              <p key={`${c.name}-${c.endsAt}`} className="mb-3 text-sm font-semibold text-[#2c1e16]">
+                {c.name}: ลด {c.discountPercent}% ถึง {formatThaiDate(c.endsAt)}
+              </p>
+            ))}
+
+            {selectedMember.rewards.length > 0 && (
+              <label className="mb-4 block text-xs font-semibold text-stone-600">
+                ใช้ Reward
+                <select
+                  value={rewardId}
+                  onChange={(e) => setRewardId(e.target.value)}
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-stone-300 bg-white px-3 text-base"
+                >
+                  <option value="">ไม่ใช้</option>
+                  {selectedMember.rewards.map((r) => (
+                    <option
+                      key={r.id}
+                      value={r.id}
+                      disabled={r.points_cost > selectedMember.total_points}
+                    >
+                      {r.name} ({formatRewardDiscount(r)}
+                      {r.points_cost > 0 ? `, ${r.points_cost} แต้ม` : ""})
+                    </option>
+                  ))}
+                </select>
+                {reward && Number(billAmount) > 0 &&
+                  amountDue(Number(billAmount)) === applyDiscount(Number(billAmount), discount) && (
+                    <span className="mt-1 block text-amber-800">
+                      ส่วนลดบัตรดีกว่าหรือเท่ากัน จะไม่ตัดสิทธิ์ Reward
+                    </span>
+                  )}
+              </label>
             )}
 
             {/* Preset Buttons */}
@@ -421,29 +471,15 @@ export function StaffWorkspace() {
               />
             </div>
 
-            {/* Collapsible Bill & Note */}
+            {/* Bill & Note */}
             <div className="mb-5">
-              <button
-                type="button"
-                onClick={() => setShowExtras((prev) => !prev)}
-                className="flex min-h-[40px] items-center gap-1.5 text-xs font-semibold text-amber-800 hover:underline"
-              >
-                {showExtras ? (
-                  <ChevronUp className="h-4 w-4" />
-                ) : (
-                  <ChevronDown className="h-4 w-4" />
-                )}
-                <span>คำนวณส่วนลดจากยอดบิล / หมายเหตุ (ไม่บังคับ)</span>
-              </button>
-
-              {showExtras && (
                 <div className="mt-3 space-y-3 rounded-2xl border border-stone-200 bg-[#faf7f2] p-3.5">
                   <div>
                     <label
                       htmlFor="bill-amount"
                       className="mb-1 block text-xs font-semibold text-stone-600"
                     >
-                      ยอดบิลก่อนส่วนลด (บาท)
+                      ยอดบิลก่อนส่วนลด (บาท) *
                     </label>
                     <div className="flex flex-col gap-2 sm:flex-row">
                       <input
@@ -486,13 +522,12 @@ export function StaffWorkspace() {
                     />
                   </div>
                 </div>
-              )}
             </div>
 
             {/* Confirm CTA */}
             <button
               type="button"
-              disabled={submittingPoints}
+              disabled={submittingPoints || !(Number(billAmount) > 0)}
               onClick={handleConfirmPoints}
               className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#2c1e16] px-5 py-3.5 text-base font-bold text-amber-50 shadow-lg shadow-[#2c1e16]/20 transition hover:bg-[#3f2c21] active:scale-[0.99] disabled:opacity-50"
             >
@@ -530,6 +565,17 @@ export function StaffWorkspace() {
             <p className="mt-1 text-sm text-stone-600">
               คุณ {successResult.result.display_name}
             </p>
+            <p className="mt-1 text-sm font-semibold text-[#2c1e16]">
+              ยอดที่ต้องเก็บ {formatNumber(successResult.result.paid)} บาท
+            </p>
+            {successResult.result.reward_used && (
+              <p className="mt-1 text-sm text-emerald-700">ใช้ Reward แล้ว</p>
+            )}
+            {successResult.upgraded && successResult.result.membership && (
+              <p className="mt-2 text-sm font-bold text-amber-800">
+                เลื่อนเป็น {getTier(successResult.result.membership.tier).name} card แล้ว
+              </p>
+            )}
 
             <div className="my-5 rounded-2xl bg-emerald-50 px-4 py-3 ring-1 ring-emerald-200">
               <p className="text-xs font-medium text-emerald-800">

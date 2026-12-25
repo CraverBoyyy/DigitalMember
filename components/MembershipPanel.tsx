@@ -2,6 +2,7 @@ import { TierBadge } from "@/components/TierBadge";
 import { formatNumber, formatThaiDate } from "@/lib/format";
 import {
   ANNUAL_PASS,
+  TIERS,
   getDiscountPercent,
   getNextTier,
   getTier,
@@ -9,9 +10,11 @@ import {
 } from "@/lib/membership";
 
 export function MembershipPanel({ membership }: { membership: Membership }) {
-  const { yearPoints, passEndsAt } = membership;
-  const tier = getTier(yearPoints);
-  const next = getNextTier(yearPoints);
+  const { yearSpend, passEndsAt, startTier } = membership;
+  const tier = getTier(membership.tier);
+  const next = getNextTier(membership);
+  const keep = TIERS[startTier].minSpend ?? 0;
+  const mustKeep = membership.tier === startTier && startTier > 0 && yearSpend < keep;
 
   return (
     <section className="space-y-4 rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
@@ -33,19 +36,24 @@ export function MembershipPanel({ membership }: { membership: Membership }) {
             <div
               className="h-full rounded-full"
               style={{
-                width: `${Math.min(100, (yearPoints / next.minPoints) * 100)}%`,
+                width: `${Math.min(100, (yearSpend / next.minSpend) * 100)}%`,
                 backgroundColor: next.color,
               }}
             />
           </div>
         )}
         <p className="text-xs text-stone-500">
-          แต้มปีนี้ {formatNumber(yearPoints)}
+          ยอดซื้อปีนี้ {formatNumber(yearSpend)} บาท
           {next
-            ? ` • อีก ${formatNumber(next.minPoints - yearPoints)} แต้มเป็น ${next.name} (ส่วนลด ${next.discountPercent}%)`
-            : " • คุณอยู่ระดับสูงสุดแล้ว"}
-          {" • ระดับเริ่มนับใหม่ทุกวันที่ 1 ม.ค."}
+            ? ` • อีก ${formatNumber(next.minSpend - yearSpend)} บาทเป็น ${next.name}`
+            : ""}
+          {" • ยอดเริ่มนับใหม่ทุกวันที่ 1 ม.ค."}
         </p>
+        {mustKeep && tier.minSpend !== null && (
+          <p className="mt-1 text-xs font-semibold text-amber-800">
+            ซื้ออีก {formatNumber(keep - yearSpend)} บาทภายใน 31 ธ.ค. เพื่อรักษาระดับ {tier.name}
+          </p>
+        )}
       </div>
 
       <div className="rounded-2xl bg-[#faf7f2] p-4">

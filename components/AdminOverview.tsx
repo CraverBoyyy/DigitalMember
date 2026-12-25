@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { getOwnerOverview } from "@/app/actions/admin";
 import { logoutStaff } from "@/app/actions/staff";
+import { AdminRewards } from "@/components/AdminRewards";
 import { TierBadge } from "@/components/TierBadge";
 import { getTier, TIERS } from "@/lib/membership";
 import { ToastBanner } from "@/components/ToastBanner";
@@ -57,7 +58,7 @@ export function AdminOverview({
   }
 
   async function handleLogout() {
-    await logoutStaff();
+    await logoutStaff("admin");
     router.refresh();
   }
 
@@ -192,6 +193,8 @@ export function AdminOverview({
           </section>
         )}
 
+        <AdminRewards />
+
         {/* Recent 20 Members */}
         <section className="overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-sm">
           <div className="border-b border-stone-100 px-5 py-4">
@@ -243,8 +246,8 @@ export function AdminOverview({
                             <span className="font-semibold text-[#2c1e16]">
                               {member.display_name}
                             </span>
-                            {member.year_points !== undefined && (
-                              <TierBadge tier={getTier(member.year_points)} />
+                            {member.tier !== undefined && (
+                              <TierBadge tier={getTier(member.tier)} />
                             )}
                           </div>
                         </td>
@@ -293,8 +296,8 @@ export function AdminOverview({
                           {formatPhoneNumber(member.phone_number)} •{" "}
                           {member.member_code}
                         </p>
-                        {member.year_points !== undefined && (
-                          <TierBadge tier={getTier(member.year_points)} />
+                        {member.tier !== undefined && (
+                          <TierBadge tier={getTier(member.tier)} />
                         )}
                       </div>
                     </div>

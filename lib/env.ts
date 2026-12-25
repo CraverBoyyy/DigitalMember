@@ -24,6 +24,11 @@ const serverEnvSchema = z.object({
   STAFF_PIN: z
     .string()
     .regex(/^[0-9]{6}$/, "STAFF_PIN ต้องเป็นตัวเลข 6 หลัก"),
+  ADMIN_PIN: z
+    .string()
+    .regex(/^[0-9]{6}$/, "ADMIN_PIN ต้องเป็นตัวเลข 6 หลัก")
+    .optional()
+    .or(z.literal("")),
 });
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>;
@@ -37,5 +42,6 @@ export function getServerEnv(): ServerEnv {
     NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
     SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
     STAFF_PIN: process.env.STAFF_PIN,
+    ADMIN_PIN: process.env.ADMIN_PIN,
   });
 }

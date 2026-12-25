@@ -1,14 +1,21 @@
 "use server";
 
 import { z } from "zod";
-import { ANNUAL_PASS, type Membership } from "@/lib/membership";
+import {
+  ANNUAL_PASS,
+  getDiscountPercent,
+  SPEND_THRESHOLDS,
+  type Membership,
+} from "@/lib/membership";
+import { getMemberRewards } from "@/lib/rewards-server";
 import { getMembership } from "@/lib/membership-server";
 import { MAX_POINTS, MIN_POINTS, THAI_PHONE_REGEX } from "@/lib/constants";
 import {
-  clearStaffSession,
-  createStaffSession,
+  clearSession,
+  createSession,
   isStaffAuthenticated,
   verifyPinInput,
+  type Role,
 } from "@/lib/staff-auth";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import type {
@@ -35,16 +42,18 @@ const earnPointsSchema = z.object({
     .int("จำนวนแต้มต้องเป็นจำนวนเต็ม")
     .min(MIN_POINTS, `จำนวนแต้มต้องอยู่ระหว่าง ${MIN_POINTS} ถึง ${MAX_POINTS} แต้ม`)
     .max(MAX_POINTS, `จำนวนแต้มต้องอยู่ระหว่าง ${MIN_POINTS} ถึง ${MAX_POINTS} แต้ม`),
+  // ยอดก่อนส่วนลด — บังคับกรอก เพราะใช้คิดระดับสมาชิก
   billAmount: z
-    .number()
-    .nonnegative("ยอดบิลต้องไม่ติดลบ")
-    .nullable()
-    .optional(),
+    .number({ invalid_type_error: "กรุณากรอกยอดบิล" })
+    .positive("กรุณากรอกยอดบิล")
+    .max(100000, "ยอดบิลสูงผิดปกติ กรุณาตรวจสอบ"),
   note: z.string().trim().max(200, "หมายเหตุยาวเกินไป").nullable().optional(),
+  rewardId: z.string().uuid().nullable().optional(),
 });
 
 export async function verifyStaffPin(
-  pin: string
+  pin: string,
+  role: Role = "staff"
 ): Promise<ActionResponse<null>> {
   const parsed = pinSchema.safeParse(pin);
   if (!parsed.success) {
@@ -55,14 +64,14 @@ export async function verifyStaffPin(
   }
 
   try {
-    if (!verifyPinInput(parsed.data)) {
+    if ((role !== "staff" && role !== "admin") || !verifyPinInput(parsed.data, role)) {
       return {
         success: false,
-        error: "รหัสพนักงานไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง",
+        error: "รหัส PIN ไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง",
       };
     }
 
-    await createStaffSession();
+    await createSession(role);
     return { success: true, data: null };
   } catch {
     return {
@@ -72,8 +81,8 @@ export async function verifyStaffPin(
   }
 }
 
-export async function logoutStaff(): Promise<ActionResponse<null>> {
-  await clearStaffSession();
+export async function logoutStaff(role: Role = "staff"): Promise<ActionResponse<null>> {
+  await clearSession(role === "admin" ? "admin" : "staff");
   return { success: true, data: null };
 }
 
@@ -127,7 +136,11 @@ export async function findMemberForStaff(
 
     return {
       success: true,
-      data: { ...data, membership: await getMembership(data.id) },
+      data: {
+        ...data,
+        membership: await getMembership(data.id),
+        rewards: await getMemberRewards(data.id),
+      },
     };
   } catch (err) {
     const message =
@@ -141,9 +154,14 @@ export async function findMemberForStaff(
 export async function earnMemberPoints(input: {
   memberId: string;
   points: number;
-  billAmount?: number | null;
+  billAmount: number;
   note?: string | null;
-}): Promise<ActionResponse<AddMemberPointsResult>> {
+  rewardId?: string | null;
+}): Promise<
+  ActionResponse<
+    AddMemberPointsResult & { paid: number; reward_used: boolean; membership: Membership | null }
+  >
+> {
   const authenticated = await isStaffAuthenticated();
   if (!authenticated) {
     return {
@@ -162,37 +180,40 @@ export async function earnMemberPoints(input: {
 
   try {
     const supabaseAdmin = getSupabaseAdmin();
-    const { data, error } = await supabaseAdmin.rpc("add_member_points", {
+    // ส่วนลดคิดที่ server และบันทึกยอดที่จ่ายจริง
+    const before = await getMembership(parsed.data.memberId);
+    if (!before) {
+      return {
+        success: false,
+        error: "โหลดระดับสมาชิกไม่ได้ กรุณาตรวจว่ารัน migration ครบแล้ว",
+      };
+    }
+    // ส่วนลด แต้ม และการตัดสิทธิ์ Reward ทำใน transaction เดียวที่ฐานข้อมูล
+    const { data, error } = await supabaseAdmin.rpc("record_sale", {
       p_member_id: parsed.data.memberId,
       p_points: parsed.data.points,
-      p_bill_amount: parsed.data.billAmount ?? null,
-      p_note:
-        parsed.data.note && parsed.data.note.length > 0
-          ? parsed.data.note
-          : null,
+      p_bill: parsed.data.billAmount,
+      p_card_percent: getDiscountPercent(before),
+      p_note: parsed.data.note || null,
+      p_reward_id: parsed.data.rewardId ?? null,
+      p_thresholds: SPEND_THRESHOLDS,
     });
 
     if (error) {
-      return {
-        success: false,
-        error: "ไม่สามารถเพิ่มแต้มได้ กรุณาลองใหม่อีกครั้ง",
-      };
-    }
-
-    const result = Array.isArray(data)
-      ? (data[0] as AddMemberPointsResult | undefined)
-      : (data as AddMemberPointsResult | null);
-
-    if (!result) {
-      return {
-        success: false,
-        error: "ไม่ได้รับผลลัพธ์การอัปเดตแต้มจากฐานข้อมูล",
-      };
+      const message = error.message.includes("not_enough_points")
+        ? "แต้มไม่พอสำหรับ Reward นี้"
+        : error.message.includes("reward_not_available")
+          ? "Reward นี้ใช้ไม่ได้แล้ว กรุณาค้นหาสมาชิกใหม่"
+          : "ไม่สามารถบันทึกรายการได้ กรุณาตรวจว่ารัน migration 003 แล้ว";
+      return { success: false, error: message };
     }
 
     return {
       success: true,
-      data: result,
+      data: {
+        ...(data as AddMemberPointsResult & { paid: number; reward_used: boolean }),
+        membership: await getMembership(parsed.data.memberId),
+      },
     };
   } catch (err) {
     const message =

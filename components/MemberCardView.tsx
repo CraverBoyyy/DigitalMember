@@ -15,6 +15,8 @@ import { useLiff } from "@/components/LiffProvider";
 import { MembershipPanel } from "@/components/MembershipPanel";
 import type { Membership } from "@/lib/membership";
 import { getTier } from "@/lib/membership";
+import { RewardsPanel } from "@/components/RewardsPanel";
+import type { LoyaltyCardType, MemberReward } from "@/types/rewards";
 import { ToastBanner } from "@/components/ToastBanner";
 import { ROUTES } from "@/lib/constants";
 import { publicEnv } from "@/lib/env";
@@ -31,6 +33,8 @@ export function MemberCardView() {
 
   const [member, setMember] = useState<Member | null>(null);
   const [membership, setMembership] = useState<Membership | null>(null);
+  const [rewards, setRewards] = useState<MemberReward[]>([]);
+  const [cardTypes, setCardTypes] = useState<LoyaltyCardType[]>([]);
   const [logs, setLogs] = useState<PointLog[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
@@ -67,6 +71,8 @@ export function MemberCardView() {
       setMember(res.data.member);
       setLogs(res.data.logs);
       setMembership(res.data.membership);
+      setRewards(res.data.rewards);
+      setCardTypes(res.data.cardTypes);
       setLoading(false);
       setRefreshing(false);
 
@@ -146,7 +152,7 @@ export function MemberCardView() {
 
           <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-3 py-1 text-[11px] font-bold tracking-widest text-amber-200 ring-1 ring-amber-300/30">
             <Sparkles className="h-3 w-3" />
-            {membership ? getTier(membership.yearPoints).name.toUpperCase() : "MEMBER"}
+            {membership ? getTier(membership.tier).name.toUpperCase() : "MEMBER"}
           </span>
         </div>
 
@@ -229,6 +235,8 @@ export function MemberCardView() {
       </section>
 
       {membership && <MembershipPanel membership={membership} />}
+
+      <RewardsPanel cards={membership?.cards ?? []} rewards={rewards} cardTypes={cardTypes} />
 
       {/* Mini Point History */}
       <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">

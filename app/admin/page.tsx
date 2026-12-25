@@ -1,18 +1,19 @@
 import { getOwnerOverview } from "@/app/actions/admin";
 import { AdminOverview } from "@/components/AdminOverview";
 import { StaffPinGate } from "@/components/StaffPinGate";
-import { isStaffAuthenticated } from "@/lib/staff-auth";
+import { isAdminAuthenticated } from "@/lib/staff-auth";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminPage() {
-  const authenticated = await isStaffAuthenticated();
+  const authenticated = await isAdminAuthenticated();
 
   if (!authenticated) {
     return (
       <StaffPinGate
-        title="ยืนยันตัวตนเจ้าของร้าน / พนักงาน"
-        subtitle="กรอกรหัส PIN 6 หลักเพื่อดูภาพรวมระบบสมาชิก"
+        role="admin"
+        title="ยืนยันตัวตนเจ้าของร้าน"
+        subtitle="กรอก PIN เจ้าของร้าน 6 หลัก"
       />
     );
   }

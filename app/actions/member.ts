@@ -3,6 +3,8 @@
 import { z } from "zod";
 import { THAI_PHONE_REGEX } from "@/lib/constants";
 import type { Membership } from "@/lib/membership";
+import { getActiveCardTypes, getMemberRewards } from "@/lib/rewards-server";
+import type { LoyaltyCardType, MemberReward } from "@/types/rewards";
 import { getMembership } from "@/lib/membership-server";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import type { ActionResponse, Member, PointLog } from "@/types/database";
@@ -30,6 +32,8 @@ export interface MemberWithLogs {
   member: Member | null;
   logs: PointLog[];
   membership: Membership | null;
+  rewards: MemberReward[];
+  cardTypes: LoyaltyCardType[];
 }
 
 export async function checkOrGetMember(
@@ -61,11 +65,15 @@ export async function checkOrGetMember(
     if (!member) {
       return {
         success: true,
-        data: { member: null, logs: [], membership: null },
+        data: { member: null, logs: [], membership: null, rewards: [], cardTypes: [] },
       };
     }
 
-    const membership = await getMembership(member.id);
+    const [membership, rewards, cardTypes] = await Promise.all([
+      getMembership(member.id),
+      getMemberRewards(member.id),
+      getActiveCardTypes(),
+    ]);
 
     const { data: logs, error: logsError } = await supabaseAdmin
       .from("point_logs")
@@ -78,13 +86,13 @@ export async function checkOrGetMember(
     if (logsError) {
       return {
         success: true,
-        data: { member, logs: [], membership },
+        data: { member, logs: [], membership, rewards, cardTypes },
       };
     }
 
     return {
       success: true,
-      data: { member, logs: logs ?? [], membership },
+      data: { member, logs: logs ?? [], membership, rewards, cardTypes },
     };
   } catch (err) {
     const message =

@@ -34,6 +34,7 @@ export const MAX_POINTS = 500;
 export const BAHT_PER_POINT = 50;
 
 export const STAFF_COOKIE_NAME = "staff_auth";
+export const ADMIN_COOKIE_NAME = "admin_auth";
 export const STAFF_SESSION_MAX_AGE = 60 * 60 * 8; // 8 hours in seconds
 
 export const THAI_PHONE_REGEX = /^0[0-9]{9}$/;

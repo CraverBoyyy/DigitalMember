@@ -1,4 +1,5 @@
 import type { Membership } from "@/lib/membership";
+import type { MemberReward } from "@/types/rewards";
 
 export interface Member {
   id: string;
@@ -12,7 +13,10 @@ export interface Member {
   updated_at: string;
 }
 
-export type MemberWithMembership = Member & { membership: Membership | null };
+export type MemberWithMembership = Member & {
+  membership: Membership | null;
+  rewards: MemberReward[];
+};
 
 export interface PointLog {
   id: string;
@@ -39,7 +43,7 @@ export type RecentMemberRow = Pick<
   | "member_code"
   | "total_points"
   | "created_at"
-> & { year_points?: number };
+> & { tier?: number };
 
 export interface OwnerOverviewData {
   totalMembers: number;

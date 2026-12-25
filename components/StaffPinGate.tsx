@@ -8,6 +8,7 @@ import { ToastBanner } from "@/components/ToastBanner";
 import { publicEnv } from "@/lib/env";
 
 interface StaffPinGateProps {
+  role?: "staff" | "admin";
   title?: string;
   subtitle?: string;
 }
@@ -15,6 +16,7 @@ interface StaffPinGateProps {
 const KEYPAD_NUMBERS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
 export function StaffPinGate({
+  role = "staff",
   title = "กรอกรหัสพนักงานเพื่อเข้าใช้งาน",
   subtitle = "กรุณาระบุรหัส PIN 6 หลักสำหรับพนักงานร้าน",
 }: StaffPinGateProps) {
@@ -28,7 +30,7 @@ export function StaffPinGate({
     setIsSubmitting(true);
     setError(null);
 
-    const res = await verifyStaffPin(nextPin);
+    const res = await verifyStaffPin(nextPin, role);
     if (!res.success) {
       setError(res.error ?? "รหัสพนักงานไม่ถูกต้อง");
       setPin("");
