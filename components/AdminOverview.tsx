@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { getOwnerOverview } from "@/app/actions/admin";
 import { logoutStaff } from "@/app/actions/staff";
+import { TierBadge } from "@/components/TierBadge";
+import { getTier, TIERS } from "@/lib/membership";
 import { ToastBanner } from "@/components/ToastBanner";
 import { ROUTES } from "@/lib/constants";
 import { publicEnv } from "@/lib/env";
@@ -168,6 +170,28 @@ export function AdminOverview({
           </div>
         </section>
 
+        {data?.membershipStats && (
+          <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+            <h2 className="text-base font-bold text-[#2c1e16]">ระดับสมาชิก (ปีนี้)</h2>
+            <div className="mt-3 grid grid-cols-3 gap-3 sm:grid-cols-6">
+              {TIERS.map((tier, i) => (
+                <div key={tier.id} className="rounded-2xl bg-[#faf7f2] p-3 text-center">
+                  <TierBadge tier={tier} />
+                  <p className="mt-2 text-2xl font-extrabold">
+                    {formatNumber(data.membershipStats!.tierCounts[i])}
+                  </p>
+                </div>
+              ))}
+              <div className="rounded-2xl bg-amber-50 p-3 text-center">
+                <p className="text-[11px] font-bold text-amber-900">บัตรรายปี</p>
+                <p className="mt-2 text-2xl font-extrabold">
+                  {formatNumber(data.membershipStats.activePasses)}
+                </p>
+              </div>
+            </div>
+          </section>
+        )}
+
         {/* Recent 20 Members */}
         <section className="overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-sm">
           <div className="border-b border-stone-100 px-5 py-4">
@@ -219,6 +243,9 @@ export function AdminOverview({
                             <span className="font-semibold text-[#2c1e16]">
                               {member.display_name}
                             </span>
+                            {member.year_points !== undefined && (
+                              <TierBadge tier={getTier(member.year_points)} />
+                            )}
                           </div>
                         </td>
                         <td className="px-4 py-3.5 text-stone-600">
@@ -266,6 +293,9 @@ export function AdminOverview({
                           {formatPhoneNumber(member.phone_number)} •{" "}
                           {member.member_code}
                         </p>
+                        {member.year_points !== undefined && (
+                          <TierBadge tier={getTier(member.year_points)} />
+                        )}
                       </div>
                     </div>
 

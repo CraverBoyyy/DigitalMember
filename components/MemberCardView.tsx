@@ -12,6 +12,9 @@ import {
 } from "lucide-react";
 import { checkOrGetMember } from "@/app/actions/member";
 import { useLiff } from "@/components/LiffProvider";
+import { MembershipPanel } from "@/components/MembershipPanel";
+import type { Membership } from "@/lib/membership";
+import { getTier } from "@/lib/membership";
 import { ToastBanner } from "@/components/ToastBanner";
 import { ROUTES } from "@/lib/constants";
 import { publicEnv } from "@/lib/env";
@@ -27,6 +30,7 @@ export function MemberCardView() {
   const { profile, isLoading: liffLoading, error: liffError } = useLiff();
 
   const [member, setMember] = useState<Member | null>(null);
+  const [membership, setMembership] = useState<Membership | null>(null);
   const [logs, setLogs] = useState<PointLog[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
@@ -62,6 +66,7 @@ export function MemberCardView() {
 
       setMember(res.data.member);
       setLogs(res.data.logs);
+      setMembership(res.data.membership);
       setLoading(false);
       setRefreshing(false);
 
@@ -141,7 +146,7 @@ export function MemberCardView() {
 
           <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-3 py-1 text-[11px] font-bold tracking-widest text-amber-200 ring-1 ring-amber-300/30">
             <Sparkles className="h-3 w-3" />
-            MEMBER
+            {membership ? getTier(membership.yearPoints).name.toUpperCase() : "MEMBER"}
           </span>
         </div>
 
@@ -222,6 +227,8 @@ export function MemberCardView() {
           </p>
         </div>
       </section>
+
+      {membership && <MembershipPanel membership={membership} />}
 
       {/* Mini Point History */}
       <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">

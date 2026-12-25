@@ -22,7 +22,10 @@ import {
   earnMemberPoints,
   findMemberForStaff,
   logoutStaff,
+  sellAnnualPass,
 } from "@/app/actions/staff";
+import { TierBadge } from "@/components/TierBadge";
+import { ANNUAL_PASS, applyDiscount, getDiscountPercent, getTier } from "@/lib/membership";
 import { ToastBanner } from "@/components/ToastBanner";
 import {
   BAHT_PER_POINT,
@@ -32,8 +35,8 @@ import {
   ROUTES,
 } from "@/lib/constants";
 import { publicEnv } from "@/lib/env";
-import { formatNumber, formatPhoneNumber } from "@/lib/format";
-import type { AddMemberPointsResult, Member } from "@/types/database";
+import { formatNumber, formatPhoneNumber, formatThaiDate } from "@/lib/format";
+import type { AddMemberPointsResult, MemberWithMembership } from "@/types/database";
 
 const QrScannerBox = dynamic(
   () => import("@/components/QrScannerBox").then((m) => m.QrScannerBox),
@@ -52,7 +55,7 @@ export function StaffWorkspace() {
 
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [searching, setSearching] = useState<boolean>(false);
-  const [selectedMember, setSelectedMember] = useState<Member | null>(null);
+  const [selectedMember, setSelectedMember] = useState<MemberWithMembership | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [points, setPoints] = useState<string>("1");
@@ -65,6 +68,34 @@ export function StaffWorkspace() {
     pointsAdded: number;
     result: AddMemberPointsResult;
   } | null>(null);
+
+  const membership = selectedMember?.membership ?? null;
+  const discount = membership ? getDiscountPercent(membership) : 0;
+
+  const [sellingPass, setSellingPass] = useState(false);
+  // เลขอ้างอิงคงเดิมจนกว่าจะขายสำเร็จ กันการกดซ้ำหรือลองใหม่แล้วได้อายุเกิน
+  const [passRef, setPassRef] = useState<string>("");
+
+  async function handleSellPass() {
+    if (!selectedMember || sellingPass) return;
+    const ok = window.confirm(
+      `รับเงิน ${ANNUAL_PASS.priceBaht} บาทจาก ${selectedMember.display_name} แล้วใช่ไหม?`
+    );
+    if (!ok) return;
+
+    setSellingPass(true);
+    setErrorMessage(null);
+    const res = await sellAnnualPass({ memberId: selectedMember.id, paymentRef: passRef });
+    setSellingPass(false);
+
+    if (!res.success || !res.data) {
+      setErrorMessage(res.error ?? "เปิดบัตรรายปีไม่สำเร็จ");
+      return;
+    }
+    const updated = res.data;
+    setSelectedMember((m) => (m ? { ...m, membership: updated } : m));
+    setPassRef(`counter-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  }
 
   async function lookupMember(query: string) {
     const trimmed = query.trim();
@@ -82,6 +113,7 @@ export function StaffWorkspace() {
     }
 
     setSelectedMember(res.data);
+    setPassRef(`counter-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     setPoints("1");
     setBillAmount("");
     setNote("");
@@ -93,9 +125,10 @@ export function StaffWorkspace() {
   }
 
   function handleAutoCalcPoints() {
-    const parsedBill = Number(billAmount);
+    // คิดแต้มจากยอดที่จ่ายจริงหลังหักส่วนลด
+    const parsedBill = applyDiscount(Number(billAmount), discount);
     if (!Number.isFinite(parsedBill) || parsedBill < BAHT_PER_POINT) {
-      setErrorMessage(`ยอดบิลต้องอย่างน้อย ${BAHT_PER_POINT} บาทเพื่อคำนวณอัตโนมัติ`);
+      setErrorMessage(`ยอดหลังหักส่วนลดต้องอย่างน้อย ${BAHT_PER_POINT} บาทเพื่อคำนวณอัตโนมัติ`);
       return;
     }
     const calculated = Math.min(
@@ -311,6 +344,37 @@ export function StaffWorkspace() {
               </span>
             </div>
 
+            {membership && (
+              <div className="mb-5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+                <div className="flex items-center justify-between">
+                  <TierBadge tier={getTier(membership.yearPoints)} />
+                  <span className="text-2xl font-extrabold text-emerald-700">
+                    ส่วนลด {discount}%
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-stone-600">
+                  {membership.passEndsAt
+                    ? `บัตรรายปีถึง ${formatThaiDate(membership.passEndsAt)}`
+                    : "ไม่มีบัตรรายปี"} • แต้มปีนี้{" "}
+                  {formatNumber(membership.yearPoints)}
+                </p>
+                {Number(billAmount) > 0 && (
+                  <p className="mt-2 text-base font-bold text-[#2c1e16]">
+                    เก็บเงิน {formatNumber(applyDiscount(Number(billAmount), discount))} บาท
+                  </p>
+                )}
+                <button
+                  type="button"
+                  onClick={handleSellPass}
+                  disabled={sellingPass}
+                  className="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-white text-sm font-bold text-emerald-800 disabled:opacity-50"
+                >
+                  {sellingPass && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {membership.passEndsAt ? "ต่ออายุบัตรรายปี" : "ขายบัตรรายปี"} {ANNUAL_PASS.priceBaht} บาท
+                </button>
+              </div>
+            )}
+
             {/* Preset Buttons */}
             <div className="mb-4">
               <p className="mb-2 text-xs font-semibold text-stone-600">
@@ -369,7 +433,7 @@ export function StaffWorkspace() {
                 ) : (
                   <ChevronDown className="h-4 w-4" />
                 )}
-                <span>ระบุยอดบิล / หมายเหตุ (ไม่บังคับ)</span>
+                <span>คำนวณส่วนลดจากยอดบิล / หมายเหตุ (ไม่บังคับ)</span>
               </button>
 
               {showExtras && (
@@ -379,7 +443,7 @@ export function StaffWorkspace() {
                       htmlFor="bill-amount"
                       className="mb-1 block text-xs font-semibold text-stone-600"
                     >
-                      ยอดบิล (บาท)
+                      ยอดบิลก่อนส่วนลด (บาท)
                     </label>
                     <div className="flex flex-col gap-2 sm:flex-row">
                       <input

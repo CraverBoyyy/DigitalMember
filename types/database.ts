@@ -1,3 +1,5 @@
+import type { Membership } from "@/lib/membership";
+
 export interface Member {
   id: string;
   line_user_id: string;
@@ -9,6 +11,8 @@ export interface Member {
   created_at: string;
   updated_at: string;
 }
+
+export type MemberWithMembership = Member & { membership: Membership | null };
 
 export interface PointLog {
   id: string;
@@ -35,13 +39,15 @@ export type RecentMemberRow = Pick<
   | "member_code"
   | "total_points"
   | "created_at"
->;
+> & { year_points?: number };
 
 export interface OwnerOverviewData {
   totalMembers: number;
   pointsIssuedToday: number;
   scanTransactionsToday: number;
   recentMembers: RecentMemberRow[];
+  /** null = ยังไม่ได้รัน migration ระดับสมาชิก */
+  membershipStats: { tierCounts: number[]; activePasses: number } | null;
 }
 
 export interface LiffProfile {

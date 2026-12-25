@@ -1,6 +1,8 @@
 "use server";
 
 import { getBangkokStartOfDayIso } from "@/lib/format";
+import { TIERS } from "@/lib/membership";
+import { getYearPoints } from "@/lib/membership-server";
 import { isStaffAuthenticated } from "@/lib/staff-auth";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import type {
@@ -8,6 +10,31 @@ import type {
   OwnerOverviewData,
   RecentMemberRow,
 } from "@/types/database";
+
+async function getMembershipStats(): Promise<OwnerOverviewData["membershipStats"]> {
+  const supabaseAdmin = getSupabaseAdmin();
+  const now = new Date().toISOString();
+  const [countsRes, passesRes] = await Promise.all([
+    supabaseAdmin.rpc("tier_member_counts", {
+      p_thresholds: TIERS.map((t) => t.minPoints),
+    }),
+    // บัตรที่ครอบคลุมเวลานี้ (สมาชิกหนึ่งคนมีได้ใบเดียว ณ ช่วงเวลาหนึ่ง)
+    supabaseAdmin
+      .from("annual_passes")
+      .select("id", { count: "exact", head: true })
+      .lte("starts_at", now)
+      .gt("ends_at", now),
+  ]);
+  if (countsRes.error || passesRes.error) return null;
+
+  const rows = countsRes.data as { tier_index: number; member_count: number }[];
+  return {
+    tierCounts: TIERS.map((_, i) =>
+      Number(rows.find((r) => r.tier_index === i)?.member_count ?? 0)
+    ),
+    activePasses: passesRes.count ?? 0,
+  };
+}
 
 export async function getOwnerOverview(): Promise<
   ActionResponse<OwnerOverviewData>
@@ -54,6 +81,11 @@ export async function getOwnerOverview(): Promise<
     }
 
     const todayLogs = todayLogsRes.data ?? [];
+    const recentMembers = recentMembersRes.data ?? [];
+    const membershipStats = await getMembershipStats();
+    const yearPoints = membershipStats
+      ? await getYearPoints(recentMembers.map((m) => m.id))
+      : null;
     const pointsIssuedToday = todayLogs.reduce(
       (sum, row) => sum + (Number(row.points_added) || 0),
       0
@@ -65,7 +97,10 @@ export async function getOwnerOverview(): Promise<
         totalMembers: membersCountRes.count ?? 0,
         pointsIssuedToday,
         scanTransactionsToday: todayLogs.length,
-        recentMembers: recentMembersRes.data ?? [],
+        recentMembers: yearPoints
+          ? recentMembers.map((m) => ({ ...m, year_points: yearPoints.get(m.id) ?? 0 }))
+          : recentMembers,
+        membershipStats,
       },
     };
   } catch (err) {

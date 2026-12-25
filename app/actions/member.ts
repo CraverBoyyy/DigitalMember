@@ -2,6 +2,8 @@
 
 import { z } from "zod";
 import { THAI_PHONE_REGEX } from "@/lib/constants";
+import type { Membership } from "@/lib/membership";
+import { getMembership } from "@/lib/membership-server";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import type { ActionResponse, Member, PointLog } from "@/types/database";
 
@@ -27,6 +29,7 @@ const registerMemberSchema = z.object({
 export interface MemberWithLogs {
   member: Member | null;
   logs: PointLog[];
+  membership: Membership | null;
 }
 
 export async function checkOrGetMember(
@@ -58,9 +61,11 @@ export async function checkOrGetMember(
     if (!member) {
       return {
         success: true,
-        data: { member: null, logs: [] },
+        data: { member: null, logs: [], membership: null },
       };
     }
+
+    const membership = await getMembership(member.id);
 
     const { data: logs, error: logsError } = await supabaseAdmin
       .from("point_logs")
@@ -73,13 +78,13 @@ export async function checkOrGetMember(
     if (logsError) {
       return {
         success: true,
-        data: { member, logs: [] },
+        data: { member, logs: [], membership },
       };
     }
 
     return {
       success: true,
-      data: { member, logs: logs ?? [] },
+      data: { member, logs: logs ?? [], membership },
     };
   } catch (err) {
     const message =

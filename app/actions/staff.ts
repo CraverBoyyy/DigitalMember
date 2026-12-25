@@ -1,6 +1,8 @@
 "use server";
 
 import { z } from "zod";
+import { ANNUAL_PASS, type Membership } from "@/lib/membership";
+import { getMembership } from "@/lib/membership-server";
 import { MAX_POINTS, MIN_POINTS, THAI_PHONE_REGEX } from "@/lib/constants";
 import {
   clearStaffSession,
@@ -13,6 +15,7 @@ import type {
   ActionResponse,
   AddMemberPointsResult,
   Member,
+  MemberWithMembership,
 } from "@/types/database";
 
 const pinSchema = z
@@ -76,7 +79,7 @@ export async function logoutStaff(): Promise<ActionResponse<null>> {
 
 export async function findMemberForStaff(
   query: string
-): Promise<ActionResponse<Member>> {
+): Promise<ActionResponse<MemberWithMembership>> {
   const authenticated = await isStaffAuthenticated();
   if (!authenticated) {
     return {
@@ -124,7 +127,7 @@ export async function findMemberForStaff(
 
     return {
       success: true,
-      data,
+      data: { ...data, membership: await getMembership(data.id) },
     };
   } catch (err) {
     const message =
@@ -198,4 +201,45 @@ export async function earnMemberPoints(input: {
         : "เกิดข้อผิดพลาดในการบันทึกแต้มสะสม";
     return { success: false, error: message };
   }
+}
+
+/** บันทึกการขายบัตรรายปีหลังพนักงานรับเงินแล้ว (paymentRef เดิมจะไม่เปิดซ้ำ) */
+export async function sellAnnualPass(input: {
+  memberId: string;
+  paymentRef: string;
+}): Promise<ActionResponse<Membership>> {
+  if (!(await isStaffAuthenticated())) {
+    return {
+      success: false,
+      error: "เซสชันพนักงานหมดอายุ กรุณากรอกรหัส PIN ใหม่อีกครั้ง",
+    };
+  }
+
+  const parsed = z
+    .object({ memberId: z.string().uuid(), paymentRef: z.string().min(8).max(100) })
+    .safeParse(input);
+  if (!parsed.success) {
+    return { success: false, error: "ข้อมูลการขายบัตรไม่ถูกต้อง" };
+  }
+
+  try {
+    // ราคาและจำนวนวันกำหนดจาก server เท่านั้น
+    const { error } = await getSupabaseAdmin().rpc("activate_annual_pass", {
+      p_member_id: parsed.data.memberId,
+      p_payment_ref: parsed.data.paymentRef,
+      p_amount: ANNUAL_PASS.priceBaht,
+      p_days: ANNUAL_PASS.days,
+    });
+    if (error) {
+      return { success: false, error: "เปิดบัตรรายปีไม่สำเร็จ กรุณาลองใหม่" };
+    }
+  } catch {
+    return { success: false, error: "ไม่สามารถเชื่อมต่อฐานข้อมูลได้" };
+  }
+
+  const membership = await getMembership(parsed.data.memberId);
+  if (!membership) {
+    return { success: false, error: "เปิดบัตรแล้ว แต่โหลดข้อมูลไม่สำเร็จ กรุณาค้นหาสมาชิกใหม่" };
+  }
+  return { success: true, data: membership };
 }
